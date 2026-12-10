@@ -100,12 +100,16 @@ dnf5 -y copr disable lionheartp/Hyprland
 
 # Unlock the login keyring with the login password, so browsers and VS Code
 # can read their stored secrets without a second prompt.
-grep -q pam_gnome_keyring /etc/pam.d/greetd || {
-    sed -i '/^auth.*substack.*system-auth/a -auth       optional     pam_gnome_keyring.so' /etc/pam.d/greetd
-    sed -i '/^session.*include.*postlogin/a -session    optional     pam_gnome_keyring.so auto_start' /etc/pam.d/greetd
+# Fedora 45's greetd ships /usr/lib/pam.d/greetd with the keyring lines already
+# in place; older releases ship /etc/pam.d/greetd without them.
+pam_greetd=/etc/pam.d/greetd
+[ -e "$pam_greetd" ] || pam_greetd=/usr/lib/pam.d/greetd
+grep -q pam_gnome_keyring "$pam_greetd" || {
+    sed -i '/^auth.*substack.*system-auth/a -auth       optional     pam_gnome_keyring.so' "$pam_greetd"
+    sed -i '/^session.*include.*postlogin/a -session    optional     pam_gnome_keyring.so auto_start' "$pam_greetd"
 }
-grep -q '^-auth.*pam_gnome_keyring' /etc/pam.d/greetd
-grep -q '^-session.*pam_gnome_keyring' /etc/pam.d/greetd
+grep -q '^-auth.*pam_gnome_keyring' "$pam_greetd"
+grep -q '^-session.*pam_gnome_keyring' "$pam_greetd"
 
 ### Brand the OS as MadeOfBlue
 
