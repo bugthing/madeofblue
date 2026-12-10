@@ -10,7 +10,7 @@ FROM ghcr.io/ublue-os/brew:latest AS brew
 # Base Image: Universal Blue's desktop-less Fedora Atomic image (codecs, drivers,
 # Flathub, podman, distrobox) without Bluefin's GNOME desktop. build.sh adds
 # Niri, Noctalia and the developer tooling we kept from Bluefin-DX.
-FROM ghcr.io/ublue-os/base-main:44
+FROM ghcr.io/ublue-os/base-main:45
 
 COPY --from=brew /system_files /
 

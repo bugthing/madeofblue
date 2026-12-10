@@ -110,7 +110,7 @@ grep -q '^-session.*pam_gnome_keyring' /etc/pam.d/greetd
 ### Brand the OS as MadeOfBlue
 
 # bootc-image-builder names the installer ISO's boot menu entries after NAME
-# in os-release ("Install Fedora Linux 44"), and ostree titles the installed
+# in os-release ("Install Fedora Linux 45"), and ostree titles the installed
 # system's boot entries with PRETTY_NAME. Rename both; leave ID, ID_LIKE and
 # VERSION_ID alone so tooling that identifies the base distro keeps working.
 # The image ships an empty /etc/hostname, so systemd falls back to
