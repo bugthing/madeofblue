@@ -34,7 +34,10 @@ env:
   IMAGE_NAME: ${{ github.event.repository.name }} # output of build.yml, keep in sync
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
   DEFAULT_TAG: "latest"
-  BIB_IMAGE: "quay.io/centos-bootc/bootc-image-builder:latest"
+  # Pinned: the :latest pushed on 2026-12-07 breaks the anaconda-iso build
+  # ("rpm: error reading from file"). This digest was :latest from 2026-11-24
+  # to 2026-12-07. Unpin once a fixed builder is released.
+  BIB_IMAGE: "quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}

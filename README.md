@@ -1,6 +1,6 @@
 # madeofblue
 
-A [bootc](https://github.com/bootc-dev/bootc) desktop image built on Universal Blue's desktop-less [`base-main`](https://github.com/ublue-os/main) (`ghcr.io/ublue-os/base-main:44`), with the [Niri](https://github.com/YaLTeR/niri) scrollable-tiling Wayland compositor and the [Noctalia](https://github.com/noctalia-dev/noctalia) desktop shell (bar, launcher, notifications, control center, wallpaper, and lock screen) as its only desktop, plus the developer tooling we used from [Bluefin-DX](https://github.com/ublue-os/bluefin): Homebrew, Docker, Podman and VS Code.
+A [bootc](https://github.com/bootc-dev/bootc) desktop image built on Universal Blue's desktop-less [`base-main`](https://github.com/ublue-os/main) (`ghcr.io/ublue-os/base-main:45`), with the [Niri](https://github.com/YaLTeR/niri) scrollable-tiling Wayland compositor and the [Noctalia](https://github.com/noctalia-dev/noctalia) desktop shell (bar, launcher, notifications, control center, wallpaper, and lock screen) as its only desktop, plus the developer tooling we used from [Bluefin-DX](https://github.com/ublue-os/bluefin): Homebrew, Docker, Podman and VS Code.
 
 This repo is derived from [ublue-os/image-template](https://github.com/ublue-os/image-template).
 
