@@ -1,0 +1,298 @@
+#!/usr/bin/python3
+"""Fix Niri output modes when EDID prefers a wrong-aspect-ratio compatibility mode.
+
+On some ultrawide monitors (e.g. 5120x1440), the EDID lists a 16:9 compatibility
+mode (such as 3840x2160@60) as preferred before the native ultrawide mode. Niri
+picks the first preferred mode by default, stretching the desktop horizontally.
+
+At session startup, this script inspects `niri msg -j outputs` and, for any
+output whose current mode aspect ratio differs from its physical panel aspect
+ratio by more than 20%, switches to the mode whose aspect ratio best matches
+the panel (preferring `is_preferred`, then highest resolution, then highest
+refresh rate), unless the user has explicitly configured a `mode` for that
+output in `~/.config/niri/config.kdl`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+ASPECT_RATIO_TOLERANCE = 0.20
+
+
+def _strip_kdl_comments(text: str) -> str:
+    """Remove // and /* */ comments from KDL text while preserving string literals."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_string = False
+    block_depth = 0
+
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+
+        if block_depth > 0:
+            if ch == "/" and nxt == "*":
+                block_depth += 1
+                i += 2
+            elif ch == "*" and nxt == "/":
+                block_depth -= 1
+                i += 2
+            else:
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+            continue
+
+        if in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+        elif ch == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+        elif ch == "/" and nxt == "*":
+            block_depth = 1
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+
+    return "".join(out)
+
+
+def configured_output_modes(config_path: Path | None = None) -> set[str]:
+    """Return output names/patterns that have an explicit `mode` in config.kdl."""
+    if config_path is None:
+        xdg_config = os.environ.get("XDG_CONFIG_HOME")
+        base = Path(xdg_config) if xdg_config else Path.home() / ".config"
+        config_path = base / "niri" / "config.kdl"
+
+    try:
+        raw = config_path.read_text(encoding="utf-8")
+    except OSError:
+        return set()
+
+    cleaned = _strip_kdl_comments(raw)
+    configured: set[str] = set()
+
+    # Scan top-level `output "<name>" { ... }` blocks and check for a `mode` node inside.
+    pattern = re.compile(r'(?:^|\s)output\s+"([^"]+)"\s*\{', re.MULTILINE)
+    pos = 0
+    while True:
+        match = pattern.search(cleaned, pos)
+        if not match:
+            break
+        target = match.group(1)
+        brace_start = match.end() - 1
+        depth = 0
+        in_str = False
+        i = brace_start
+        n = len(cleaned)
+        while i < n:
+            c = cleaned[i]
+            if in_str:
+                if c == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if c == '"':
+                    in_str = False
+            else:
+                if c == '"':
+                    in_str = True
+                elif c == "{":
+                    depth += 1
+                elif c == "}":
+                    depth -= 1
+                    if depth == 0:
+                        body = cleaned[brace_start + 1 : i]
+                        if re.search(r'(?:^|[;\s])mode\s+"[^"]+"|(?:^|[;\s])mode\s+\S+', body):
+                            configured.add(target)
+                        pos = i + 1
+                        break
+            i += 1
+        else:
+            break
+
+    return configured
+
+
+def _resolve_current_mode(output: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the active mode dict for an output, handling index or object forms."""
+    cur = output.get("current_mode")
+    modes = output.get("modes") or []
+    if isinstance(cur, dict):
+        return cur
+    if isinstance(cur, int) and not isinstance(cur, bool) and 0 <= cur < len(modes):
+        mode = modes[cur]
+        return mode if isinstance(mode, dict) else None
+    return None
+
+
+def _format_mode_arg(mode: dict[str, Any]) -> str:
+    """Format a Niri mode dict as `<width>x<height>@<refresh>`."""
+    w = int(mode["width"])
+    h = int(mode["height"])
+    refresh = mode.get("refresh_rate")
+    if isinstance(refresh, (int, float)) and refresh > 0:
+        hz = refresh / 1000.0 if refresh >= 1000 else float(refresh)
+        return f"{w}x{h}@{hz:.3f}"
+    return f"{w}x{h}"
+
+
+def _output_identifiers(output: dict[str, Any], fallback_name: str = "") -> set[str]:
+    """Return identifiers that a user's `output "..."` block might match."""
+    ids: set[str] = set()
+    name = output.get("name") or fallback_name
+    if name:
+        ids.add(name)
+    make = output.get("make")
+    model = output.get("model")
+    serial = output.get("serial")
+    if make and model and serial:
+        ids.add(f"{make} {model} {serial}")
+    return ids
+
+
+def select_mode_fixes(
+    outputs_data: Any,
+    configured_outputs: set[str] | None = None,
+) -> list[tuple[str, str]]:
+    """Compute `(output_name, mode_arg)` fixes needed for outputs."""
+    if configured_outputs is None:
+        configured_outputs = set()
+
+    if "*" in configured_outputs:
+        return []
+
+    if isinstance(outputs_data, dict):
+        items = [(k, v) for k, v in outputs_data.items() if isinstance(v, dict)]
+    elif isinstance(outputs_data, list):
+        items = [
+            (str(v.get("name", "")), v) for v in outputs_data if isinstance(v, dict)
+        ]
+    else:
+        return []
+
+    fixes: list[tuple[str, str]] = []
+    for fallback_name, output in items:
+        name = str(output.get("name") or fallback_name)
+        if not name:
+            continue
+
+        if _output_identifiers(output, fallback_name) & configured_outputs:
+            continue
+
+        phys = output.get("physical_size")
+        if (
+            not isinstance(phys, (list, tuple))
+            or len(phys) != 2
+            or not isinstance(phys[0], (int, float))
+            or not isinstance(phys[1], (int, float))
+            or phys[0] <= 0
+            or phys[1] <= 0
+        ):
+            continue
+
+        cur_mode = _resolve_current_mode(output)
+        if not cur_mode:
+            continue
+        cur_w = cur_mode.get("width", 0)
+        cur_h = cur_mode.get("height", 0)
+        if cur_w <= 0 or cur_h <= 0:
+            continue
+
+        phys_ar = phys[0] / phys[1]
+        cur_ar = cur_w / cur_h
+        if abs(phys_ar - cur_ar) / phys_ar <= ASPECT_RATIO_TOLERANCE:
+            continue
+
+        modes = output.get("modes") or []
+        candidates: list[tuple[tuple[float, bool, int, float], dict[str, Any]]] = []
+        for mode in modes:
+            if not isinstance(mode, dict):
+                continue
+            mw = mode.get("width", 0)
+            mh = mode.get("height", 0)
+            if mw <= 0 or mh <= 0:
+                continue
+            m_ar = mw / mh
+            rel_diff = abs(m_ar - phys_ar) / phys_ar
+            if rel_diff > ASPECT_RATIO_TOLERANCE:
+                continue
+            key = (
+                round(rel_diff, 2),
+                not bool(mode.get("is_preferred", False)),
+                -(int(mw) * int(mh)),
+                -float(mode.get("refresh_rate") or 0),
+            )
+            candidates.append((key, mode))
+
+        if not candidates:
+            continue
+
+        candidates.sort(key=lambda item: item[0])
+        best_mode = candidates[0][1]
+        mode_arg = _format_mode_arg(best_mode)
+        if mode_arg == _format_mode_arg(cur_mode):
+            continue
+
+        fixes.append((name, mode_arg))
+
+    return fixes
+
+
+def main() -> int:
+    try:
+        proc = subprocess.run(
+            ["niri", "msg", "-j", "outputs"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        outputs_data = json.loads(proc.stdout)
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        print(f"niri-aspect-fix: failed to query outputs: {exc}", file=sys.stderr)
+        return 1
+
+    configured = configured_output_modes()
+    fixes = select_mode_fixes(outputs_data, configured)
+
+    rc = 0
+    for name, mode_arg in fixes:
+        try:
+            subprocess.run(
+                ["niri", "msg", "output", name, "mode", mode_arg],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except (OSError, subprocess.CalledProcessError) as exc:
+            print(
+                f"niri-aspect-fix: failed to set {name} mode {mode_arg}: {exc}",
+                file=sys.stderr,
+            )
+            rc = 1
+    return rc
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

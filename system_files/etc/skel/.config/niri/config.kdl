@@ -44,6 +44,10 @@ window-rule {
     clip-to-geometry true
 }
 
+// Fix ultrawide monitors whose EDID lists a 16:9 compatibility mode as
+// preferred before the native aspect-ratio mode.
+spawn-at-startup "/usr/libexec/madeofblue/niri-aspect-fix"
+
 // Launch the Noctalia shell (bar, launcher, notifications, control center,
 // wallpaper, lock screen) as soon as the compositor starts.
 spawn-at-startup "noctalia"

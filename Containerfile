@@ -57,8 +57,9 @@ RUN test -f /usr/share/madeofblue/noctalia-plugins/agent/plugin.toml
 ### DEFAULT SESSION CONFIG
 ## Fail the build on a Niri config error, or a screensaver that cannot start.
 RUN niri validate -c /etc/skel/.config/niri/config.kdl && \
-    python3 -c "import ast, cairo, gi, json, sys; gi.require_version('Gtk', '4.0'); ast.parse(open(sys.argv[1]).read()); json.load(open(sys.argv[2]))" \
+    python3 -c "import ast, cairo, gi, json, sys; gi.require_version('Gtk', '4.0'); ast.parse(open(sys.argv[1]).read()); ast.parse(open(sys.argv[2]).read()); json.load(open(sys.argv[3]))" \
         /usr/libexec/madeofblue/screensaver.py \
+        /usr/libexec/madeofblue/niri-aspect-fix \
         /etc/skel/.config/noctalia/palettes/MadeOfBlue.json && \
     command -v appimage-desktop-sync madeofblue-screensaver foot grim htop jq kdeconnect-app kdeconnect-cli kdeconnect-indicator qrencode stow wg wl-copy wl-paste xwayland-satellite && \
     cmp -s /usr/share/pixmaps/madeofblue-logo.svg /usr/share/noctalia-greeter/assets/noctalia.svg && \
@@ -67,7 +68,8 @@ RUN niri validate -c /etc/skel/.config/niri/config.kdl && \
     test -f /usr/share/madeofblue/flatpak/overrides/com.bitwarden.desktop && \
     test -f /usr/lib/systemd/user/appimage-desktop-sync.service && \
     test -f /usr/lib/systemd/user/appimage-desktop-sync.timer && \
-    test -x /usr/libexec/madeofblue/blueme
+    test -x /usr/libexec/madeofblue/blueme && \
+    test -x /usr/libexec/madeofblue/niri-aspect-fix
 
 ## Rebuild the initramfs so the boot splash (Plymouth) picks up the MadeOfBlue
 ## logo from system_files.
