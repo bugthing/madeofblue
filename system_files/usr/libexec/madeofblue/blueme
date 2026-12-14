@@ -561,6 +561,11 @@ install_packages() {
 		info "Installing ~/.Brewfile"
 		brew bundle --global </dev/null ||
 			warn "brew bundle reported failures; continuing"
+		if ! command -v agy >/dev/null 2>&1; then
+			info "Installing antigravity-cli via Homebrew"
+			brew install --cask antigravity-cli </dev/null ||
+				warn "antigravity-cli install failed; continuing"
+		fi
 	else
 		warn "Homebrew not found at $BREW; skipping brew bundle"
 	fi
