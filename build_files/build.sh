@@ -180,6 +180,9 @@ systemctl enable \
 # Homebrew: unpack on first boot, then keep it updated.
 systemctl enable brew-setup.service brew-update.timer brew-upgrade.timer
 
+# Enable SSH server by default for remote access.
+systemctl enable sshd.service
+
 # Flathub only: drop Fedora's flatpak remote, which base-main would add on
 # first boot. flatpak-preinstall.service (from system_files) then installs the
 # apps listed under /usr/share/flatpak/preinstall.d/.

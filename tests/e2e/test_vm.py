@@ -234,20 +234,8 @@ def run_e2e(qcow2_path: Path, artifacts_dir: Path, boot_timeout: float, ram_mb: 
         ssh_port = free_tcp_port()
         qmp_sock = tmp_dir / "qmp.sock"
 
-        # Provision root SSH access, a wheel test user, and start sshd via systemd SMBIOS credentials.
+        # Provision root SSH access and a wheel test user via systemd SMBIOS credentials.
         sysusers_cfg = "u testuser - 'MadeOfBlue E2E User' /home/testuser /bin/bash\nm testuser wheel\n"
-        e2e_sshd_unit = (
-            "[Unit]\n"
-            "Description=Start sshd for E2E testing\n"
-            "After=network.target\n"
-            "\n"
-            "[Service]\n"
-            "Type=oneshot\n"
-            "ExecStart=/usr/bin/systemctl start sshd.service\n"
-            "\n"
-            "[Install]\n"
-            "WantedBy=multi-user.target\n"
-        )
         qemu_cmd = [
             qemu_bin,
             "-name",
@@ -273,8 +261,6 @@ def run_e2e(qcow2_path: Path, artifacts_dir: Path, boot_timeout: float, ram_mb: 
             f"type=11,value=io.systemd.credential.binary:ssh.authorized_keys.root={b64(pubkey + chr(10))}",
             "-smbios",
             f"type=11,value=io.systemd.credential.binary:sysusers.extra={b64(sysusers_cfg)}",
-            "-smbios",
-            f"type=11,value=io.systemd.credential.binary:systemd.extra-unit.e2e-sshd.service={b64(e2e_sshd_unit)}",
         ]
 
         if os.access("/dev/kvm", os.R_OK | os.W_OK):
@@ -319,10 +305,11 @@ def run_e2e(qcow2_path: Path, artifacts_dir: Path, boot_timeout: float, ram_mb: 
                 failed = ssh.run("systemctl --failed --no-pager --plain", check=False).stdout
                 raise AssertionError(f"systemd reported failed units:\n{failed}")
 
-            # 2. Verify desktop greeter, container sockets, and libvirt sockets.
+            # 2. Verify desktop greeter, sshd, container sockets, and libvirt sockets.
             ssh.run(
                 """
                 systemctl is-active --quiet greetd.service
+                systemctl is-active --quiet sshd.service
                 systemctl is-active --quiet docker.socket
                 systemctl is-active --quiet podman.socket
                 systemctl is-active --quiet virtqemud.socket
