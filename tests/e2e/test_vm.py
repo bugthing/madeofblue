@@ -236,6 +236,10 @@ def run_e2e(qcow2_path: Path, artifacts_dir: Path, boot_timeout: float, ram_mb: 
 
         # Provision root SSH access and a wheel test user via systemd SMBIOS credentials.
         sysusers_cfg = "u testuser - 'MadeOfBlue E2E User' /home/testuser /bin/bash\nm testuser wheel\n"
+        tmpfiles_cfg = (
+            "d /root/.ssh 0700 root root -\n"
+            f"f+ /root/.ssh/authorized_keys 0600 root root - {pubkey}\\n\n"
+        )
         qemu_cmd = [
             qemu_bin,
             "-name",
@@ -258,7 +262,7 @@ def run_e2e(qcow2_path: Path, artifacts_dir: Path, boot_timeout: float, ram_mb: 
             "-serial",
             f"file:{serial_log}",
             "-smbios",
-            f"type=11,value=io.systemd.credential.binary:ssh.authorized_keys.root={b64(pubkey + chr(10))}",
+            f"type=11,value=io.systemd.credential.binary:tmpfiles.extra={b64(tmpfiles_cfg)}",
             "-smbios",
             f"type=11,value=io.systemd.credential.binary:sysusers.extra={b64(sysusers_cfg)}",
         ]
