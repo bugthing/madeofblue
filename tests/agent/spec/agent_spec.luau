@@ -468,6 +468,44 @@ T.describe("agent", function()
     T.eq(#h.agent.history, 0)
     T.eq(h.agent.status, "idle")
   end)
+
+  T.it("auto-approves non-sensitive read_file but pauses on flagged paths", function()
+    local h = setup()
+    h.agent:send("read")
+    h.reply({ call("c1", "read_file", '{"path":"~/notes.txt"}') })
+    -- Auto-approved, executed, and immediately started next LLM round-trip.
+    T.eq(h.lastTool().state, "done")
+    T.eq(#h.requests, 2)
+    h.reply({ call("c2", "read_file", '{"path":"~/.ssh/config"}') })
+    T.eq(h.lastTool().state, "pending")
+    T.eq(#h.requests, 2)
+  end)
+
+  T.it("supports approveAll and skipAll on pending batches", function()
+    local h = setup()
+    h.agent:send("do two")
+    h.reply({
+      sse({ choices = { { delta = { tool_calls = {
+        { index = 0, id = "c1", ["function"] = { name = "run_command", arguments = '{"command":"echo 1"}' } },
+        { index = 1, id = "c2", ["function"] = { name = "run_command", arguments = '{"command":"echo 2"}' } },
+      } } } } }),
+    })
+    T.eq(h.agent:pendingCount(), 2)
+    h.agent:approveAll()
+    T.eq(#h.runs, 2)
+    h.runs[1].cb({ exitCode = 0, stdout = "1\n", stderr = "" })
+    h.runs[2].cb({ exitCode = 0, stdout = "2\n", stderr = "" })
+    T.eq(#h.requests, 2)
+
+    h.reply({
+      sse({ choices = { { delta = { tool_calls = {
+        { index = 0, id = "c3", ["function"] = { name = "run_command", arguments = '{"command":"echo 3"}' } },
+        { index = 1, id = "c4", ["function"] = { name = "run_command", arguments = '{"command":"echo 4"}' } },
+      } } } } }),
+    })
+    h.agent:skipAll()
+    T.eq(#h.requests, 3)
+  end)
 end)
 
 return true

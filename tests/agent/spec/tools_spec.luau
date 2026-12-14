@@ -26,10 +26,12 @@ local function fakeIo(files)
 end
 
 T.describe("tools", function()
-  T.it("exposes three tool schemas", function()
-    T.eq(#Tools.SCHEMAS, 3)
+  T.it("exposes five tool schemas", function()
+    T.eq(#Tools.SCHEMAS, 5)
     T.eq(Tools.SCHEMAS[1].name, "run_command")
     T.eq(Tools.SCHEMAS[1].parameters.required[1], "command")
+    T.eq(Tools.SCHEMAS[4].name, "edit_file")
+    T.eq(Tools.SCHEMAS[5].name, "list_dir")
   end)
 
   T.it("parses valid arguments and rejects bad ones", function()
@@ -95,6 +97,39 @@ T.describe("tools", function()
     end)
     T.eq(io.writes["/home/u/a.txt"], "abc")
     T.eq(got, "wrote 3 bytes to ~/a.txt")
+  end)
+
+  T.it("edits files unambiguously", function()
+    local io = fakeIo({ ["/home/u/cfg.txt"] = "alpha\nbeta\ngamma\n", ["/home/u/dup.txt"] = "x\nx\n" })
+    local got
+    Tools.execute("edit_file", { path = "~/cfg.txt", old_text = "beta", new_text = "BETA" }, io, function(out)
+      got = out
+    end)
+    T.eq(io.writes["/home/u/cfg.txt"], "alpha\nBETA\ngamma\n")
+    T.eq(got, "edited ~/cfg.txt")
+
+    Tools.execute("edit_file", { path = "~/cfg.txt", old_text = "missing", new_text = "y" }, io, function(out)
+      got = out
+    end)
+    T.contains(got, "not found")
+
+    Tools.execute("edit_file", { path = "~/dup.txt", old_text = "x", new_text = "y" }, io, function(out)
+      got = out
+    end)
+    T.contains(got, "matched multiple times")
+  end)
+
+  T.it("lists directories via ls -la", function()
+    local io = fakeIo()
+    local got
+    Tools.execute("list_dir", { path = "~/notes" }, io, function(out)
+      got = out
+    end)
+    local argv = io.runs[1].argv
+    T.eq(argv[1], "ls")
+    T.eq(argv[4], "/home/u/notes")
+    io.runs[1].cb({ exitCode = 0, stdout = "total 0\n", stderr = "" })
+    T.eq(got, "exit code: 0\nstdout:\ntotal 0\n")
   end)
 
   T.it("returns command output and file contents whole, for the agent to scrub first", function()

@@ -34,7 +34,7 @@ M.SCHEMAS = {
   },
   {
     name = "write_file",
-    description = "Create or replace a text file with the complete given content. Read the file first when editing.",
+    description = "Create or replace a text file with the complete given content. Prefer edit_file for small changes.",
     parameters = {
       type = "object",
       properties = {
@@ -44,12 +44,36 @@ M.SCHEMAS = {
       required = { "path", "content" },
     },
   },
+  {
+    name = "edit_file",
+    description = "Replace an exact, unique text snippet in an existing file. Read the file first.",
+    parameters = {
+      type = "object",
+      properties = {
+        path = { type = "string", description = "File path; ~ is expanded." },
+        old_text = { type = "string", description = "Exact existing text to replace (must match once)." },
+        new_text = { type = "string", description = "Replacement text (may be empty to delete old_text)." },
+      },
+      required = { "path", "old_text", "new_text" },
+    },
+  },
+  {
+    name = "list_dir",
+    description = "List files and directories at a path (ls -la). Relative paths are relative to the user's home directory.",
+    parameters = {
+      type = "object",
+      properties = { path = { type = "string", description = "Directory path; ~ is expanded." } },
+      required = { "path" },
+    },
+  },
 }
 
 local REQUIRED = {
   run_command = { "command" },
   read_file = { "path" },
   write_file = { "path", "content" },
+  edit_file = { "path", "old_text", "new_text" },
+  list_dir = { "path" },
 }
 
 -- Returns the argument table, or nil and an error for the model.
@@ -64,7 +88,8 @@ function M.parseArgs(name, argsJson, json)
     return nil, "arguments are not a JSON object"
   end
   for _, field in ipairs(fields) do
-    if type(args[field]) ~= "string" or (field ~= "content" and args[field] == "") then
+    local allowEmpty = field == "content" or field == "new_text"
+    if type(args[field]) ~= "string" or (not allowEmpty and args[field] == "") then
       return nil, "missing string argument '" .. field .. "'"
     end
   end
@@ -113,6 +138,12 @@ function M.describe(name, args, io)
   end
   if name == "read_file" then
     return { glyph = "file-text", title = "Read file", body = shown }
+  end
+  if name == "list_dir" then
+    return { glyph = "folder", title = "List directory", body = shown }
+  end
+  if name == "edit_file" then
+    return { glyph = "file-diff", title = "Edit file", body = shown .. "\n\n- " .. args.old_text .. "\n+ " .. args.new_text }
   end
   return { glyph = "file-pencil", title = "Write file", body = shown .. "\n\n" .. args.content }
 end
@@ -188,6 +219,37 @@ function M.execute(name, args, io, cb)
       cb("(empty file)")
     else
       cb(content)
+    end
+  elseif name == "list_dir" then
+    local argv = { "ls", "-la", "--", M.subject(name, args, io) }
+    local started = io.run(argv, function(result)
+      cb(M.formatRun(result))
+    end)
+    if not started then
+      cb("error: ls could not be started")
+    end
+  elseif name == "edit_file" then
+    local target = M.subject(name, args, io)
+    local content, err = io.readFile(target)
+    if content == nil then
+      cb("error: " .. tostring(err))
+      return
+    end
+    local a, b = string.find(content, args.old_text, 1, true)
+    if not a then
+      cb("error: old_text not found in " .. args.path)
+      return
+    end
+    if string.find(content, args.old_text, b + 1, true) then
+      cb("error: old_text matched multiple times in " .. args.path .. "; provide more context")
+      return
+    end
+    local updated = string.sub(content, 1, a - 1) .. args.new_text .. string.sub(content, b + 1)
+    local ok, werr = io.writeFile(target, updated)
+    if ok then
+      cb("edited " .. args.path)
+    else
+      cb("error: " .. tostring(werr))
     end
   elseif name == "write_file" then
     local ok, err = io.writeFile(M.subject(name, args, io), args.content)

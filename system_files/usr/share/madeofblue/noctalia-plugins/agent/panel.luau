@@ -541,9 +541,9 @@ local function renderChat()
 
   local nodes = {}
   if #agent.items == 0 then
-    table.insert(nodes, ui.markdown({ text = "Ask me to do something on this computer, for example "
-      .. "*\"move Firefox to workspace 2\"* or *\"why is my disk full?\"*. "
-      .. "I propose each command and wait for you to approve it." }))
+    table.insert(nodes, ui.markdown({ text = "Ask me to inspect, configure, or extend this machine—for example "
+      .. "*\"move Firefox to workspace 2\"*, *\"spin up an Ubuntu VM with quickemu\"*, or *\"why is my disk full?\"*. "
+      .. "Safe file reads run automatically; commands and edits wait for your approval." }))
   end
   for i, item in ipairs(agent.items) do
     table.insert(nodes, messageNode(item, i == #agent.items))
@@ -556,10 +556,15 @@ local function renderChat()
       ui.button({ text = "Stop", glyph = "player-stop", variant = "destructive", controlSize = "sm", tooltip = STOP_TOOLTIP, onClick = function() agent:stop() end }),
     }))
   elseif agent:needsUser() then
-    table.insert(footer, ui.row({ gap = 8, align = "center" }, {
+    local footerRow = {
       ui.label({ text = "Waiting for you.", color = "on_surface_variant", flexGrow = 1 }),
-      ui.button({ text = "Stop", variant = "outline", controlSize = "sm", tooltip = STOP_TOOLTIP, onClick = function() agent:stop() end }),
-    }))
+    }
+    if agent:pendingCount() >= 2 then
+      table.insert(footerRow, ui.button({ text = "Run all", glyph = "player-play", variant = "primary", controlSize = "sm", onClick = function() agent:approveAll() end }))
+      table.insert(footerRow, ui.button({ text = "Skip all", variant = "outline", controlSize = "sm", onClick = function() agent:skipAll() end }))
+    end
+    table.insert(footerRow, ui.button({ text = "Stop", variant = "outline", controlSize = "sm", tooltip = STOP_TOOLTIP, onClick = function() agent:stop() end }))
+    table.insert(footer, ui.row({ gap = 8, align = "center" }, footerRow))
   end
   local idle = agent.status == "idle"
   table.insert(footer, ui.input({

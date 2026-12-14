@@ -8,6 +8,7 @@ Agent.__index = Agent
 
 Agent.MAX_ROUND_TRIPS = 20
 Agent.MAX_INVALID = 3
+local READ_ONLY_TOOLS = { read_file = true, list_dir = true }
 
 -- Best human-readable message from an error response body.
 function Agent.errorMessage(status, body, json)
@@ -106,6 +107,16 @@ function Agent:needsUser()
     end
   end
   return false
+end
+
+function Agent:pendingCount()
+  local n = 0
+  for _, it in ipairs(self.items) do
+    if it.state == "pending" then
+      n += 1
+    end
+  end
+  return n
 end
 
 function Agent:cancelInFlight()
@@ -288,6 +299,22 @@ function Agent:beginBatch(calls)
     return
   end
   self.status = "approval"
+  if d.autoApproveReads ~= false then
+    local autoIds = {}
+    for _, it in ipairs(batch.items) do
+      if it.state == "pending" and it.rule == nil and READ_ONLY_TOOLS[it.name] then
+        table.insert(autoIds, it.id)
+      end
+    end
+    for _, id in ipairs(autoIds) do
+      if self.batch == batch then
+        self:approve(id)
+      end
+    end
+    if self.batch ~= batch then
+      return
+    end
+  end
   self:maybeContinue()
 end
 
@@ -374,6 +401,38 @@ function Agent:skip(id)
   end
   item.state = "skipped"
   item.sent = "the user declined to run this"
+  self:maybeContinue()
+end
+
+function Agent:approveAll()
+  local batch = self.batch
+  if not batch then
+    return
+  end
+  local ids = {}
+  for _, it in ipairs(batch.items) do
+    if it.state == "pending" then
+      table.insert(ids, it.id)
+    end
+  end
+  for _, id in ipairs(ids) do
+    if self.batch == batch then
+      self:approve(id)
+    end
+  end
+end
+
+function Agent:skipAll()
+  local batch = self.batch
+  if not batch then
+    return
+  end
+  for _, it in ipairs(batch.items) do
+    if it.state == "pending" then
+      it.state = "skipped"
+      it.sent = "the user declined to run this"
+    end
+  end
   self:maybeContinue()
 end
 
