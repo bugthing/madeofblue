@@ -306,8 +306,17 @@ def run_e2e(qcow2_path: Path, artifacts_dir: Path, boot_timeout: float, ram_mb: 
             if state not in ("running", "degraded"):
                 raise AssertionError(f"Unexpected systemd state: {state}")
             if state == "degraded":
-                failed = ssh.run("systemctl --failed --no-pager --plain", check=False).stdout
-                raise AssertionError(f"systemd reported failed units:\n{failed}")
+                failed_lines = ssh.run(
+                    "systemctl --failed --no-legend --no-pager --plain",
+                    check=False,
+                ).stdout.strip().splitlines()
+                # Hardware-dependent daemons that are expected to fail inside a QEMU VM.
+                vm_ignored = {"mcelog.service", "tuned-ppd.service"}
+                unexpected = [line for line in failed_lines if line.split()[0] not in vm_ignored]
+                if failed_lines:
+                    print("Failed units (ignored in VM):", *failed_lines, sep="\n  ")
+                if unexpected:
+                    raise AssertionError("Unexpected failed systemd units:\n" + "\n".join(unexpected))
 
             # 2. Verify desktop greeter, sshd, container sockets, and libvirt sockets.
             ssh.run(
