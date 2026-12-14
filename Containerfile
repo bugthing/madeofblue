@@ -47,7 +47,7 @@ COPY system_files /
 ## entries for executable AppImages in ~/Applications; dconf update compiles
 ## the system-wide dark theme defaults under /etc/dconf/db/local.d/.
 RUN dconf update && \
-    systemctl enable flatpak-preinstall.service madeofblue-docker-group.service && \
+    systemctl enable flatpak-preinstall.service madeofblue-docker-group.service madeofblue-virt-group.service && \
     systemctl --global enable appimage-desktop-sync.timer
 
 ### AGENT PLUGIN
@@ -61,7 +61,7 @@ RUN niri validate -c /etc/skel/.config/niri/config.kdl && \
         /usr/libexec/madeofblue/screensaver.py \
         /usr/libexec/madeofblue/niri-aspect-fix \
         /etc/skel/.config/noctalia/palettes/MadeOfBlue.json && \
-    command -v appimage-desktop-sync madeofblue-screensaver foot grim htop jq kdeconnect-app kdeconnect-cli kdeconnect-indicator qrencode stow wg wl-copy wl-paste xwayland-satellite && \
+    command -v appimage-desktop-sync madeofblue-screensaver foot grim htop jq kdeconnect-app kdeconnect-cli kdeconnect-indicator qemu-system-x86_64 qemu-img quickemu quickget qrencode stow swtpm virsh virt-install virt-manager virt-viewer wg wl-copy wl-paste xwayland-satellite && \
     cmp -s /usr/share/pixmaps/madeofblue-logo.svg /usr/share/noctalia-greeter/assets/noctalia.svg && \
     cmp -s /usr/share/pixmaps/madeofblue-logo.svg /usr/share/noctalia/assets/noctalia.svg && \
     test -f /etc/skel/.config/foot/foot.ini && \
@@ -69,7 +69,8 @@ RUN niri validate -c /etc/skel/.config/niri/config.kdl && \
     test -f /usr/lib/systemd/user/appimage-desktop-sync.service && \
     test -f /usr/lib/systemd/user/appimage-desktop-sync.timer && \
     test -x /usr/libexec/madeofblue/blueme && \
-    test -x /usr/libexec/madeofblue/niri-aspect-fix
+    test -x /usr/libexec/madeofblue/niri-aspect-fix && \
+    test -x /usr/libexec/madeofblue/virt-group
 
 ## Rebuild the initramfs so the boot splash (Plymouth) picks up the MadeOfBlue
 ## logo from system_files.

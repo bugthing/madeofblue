@@ -1,0 +1,23 @@
+#!/usr/bin/bash
+# Give every wheel (admin) user access to libvirt and KVM out of the box.
+# Runs on each boot so users created later are picked up; adding a user who is
+# already a member is a no-op.
+
+set -eu
+
+# On bootc systems RPM-created groups can live only in the image's
+# /usr/lib/group, which usermod cannot change; copy them into /etc/group.
+for grp in libvirt kvm; do
+	if ! grep -q "^${grp}:" /etc/group; then
+		grep "^${grp}:" /usr/lib/group >>/etc/group || groupadd -r "$grp"
+	fi
+done
+
+members=$(getent group wheel | cut -d: -f4)
+IFS=, read -ra users <<<"$members"
+for user in "${users[@]}"; do
+	[ -n "$user" ] || continue
+	for grp in libvirt kvm; do
+		id -nG "$user" | tr ' ' '\n' | grep -qx "$grp" || usermod -aG "$grp" "$user"
+	done
+done

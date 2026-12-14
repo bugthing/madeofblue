@@ -61,6 +61,25 @@ dnf5 install -y \
     podman-compose \
     podman-tui
 
+### Virtualization (KVM/QEMU, libvirt, virt-manager, quickemu)
+
+dnf5 install -y \
+    qemu-kvm \
+    qemu-char-spice \
+    qemu-device-display-virtio-gpu \
+    qemu-device-display-virtio-vga \
+    qemu-device-usb-redirect \
+    libvirt \
+    libvirt-nss \
+    virt-manager \
+    virt-install \
+    virt-viewer \
+    edk2-ovmf \
+    swtpm \
+    swtpm-tools \
+    virtiofsd \
+    quickemu
+
 # Docker CE and VS Code, from their vendors' repos as Bluefin-DX does. Each
 # repo stays disabled once installed, so only these packages come from it.
 dnf5 config-manager addrepo --from-repofile=https://download.docker.com/linux/fedora/docker-ce.repo
@@ -147,6 +166,16 @@ systemctl enable greetd.service
 # Container engines. madeofblue-docker-group adds wheel members to the docker
 # group on boot, as Bluefin-DX did.
 systemctl enable docker.socket podman.socket
+
+# Virtualization. Modular libvirt sockets spin up QEMU/network/storage daemons
+# on demand; madeofblue-virt-group adds wheel members to libvirt and kvm on boot.
+systemctl enable \
+    virtqemud.socket \
+    virtnetworkd.socket \
+    virtstoraged.socket \
+    virtnodedevd.socket \
+    virtsecretd.socket \
+    virtproxyd.socket
 
 # Homebrew: unpack on first boot, then keep it updated.
 systemctl enable brew-setup.service brew-update.timer brew-upgrade.timer

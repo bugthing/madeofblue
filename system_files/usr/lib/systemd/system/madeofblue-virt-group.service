@@ -1,0 +1,11 @@
+[Unit]
+Description=Add wheel members to the libvirt and kvm groups
+After=systemd-sysusers.service
+Before=greetd.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/madeofblue/virt-group
+
+[Install]
+WantedBy=multi-user.target
