@@ -109,6 +109,27 @@ jobs:
           types: ${{ matrix.disk-type }}
           additional-args: --use-librepo=True --rootfs=btrfs
 
+      - name: Run E2E VM smoke tests
+        if: matrix.disk-type == 'qcow2' && inputs.platform != 'arm64'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y qemu-system-x86 ovmf
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+          fi
+          python3 tests/e2e/test_vm.py \
+            --qcow2 "${{ steps.build.outputs.output-directory }}/qcow2/disk.qcow2" \
+            --artifacts "${{ runner.temp }}/e2e-artifacts"
+
+      - name: Upload E2E test artifacts on failure
+        if: failure() && matrix.disk-type == 'qcow2' && inputs.platform != 'arm64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-artifacts
+          path: ${{ runner.temp }}/e2e-artifacts
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload disk images and Checksum to Job Artifacts
         if: inputs.upload-to-s3 != true && github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

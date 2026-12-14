@@ -323,3 +323,8 @@ format:
 [group('Test')]
 test-agent:
     luau tests/agent/run.luau
+
+# Run end-to-end VM smoke tests against a built QCOW2 image
+[group('Test')]
+test-vm qcow2="output/qcow2/disk.qcow2":
+    python3 tests/e2e/test_vm.py --qcow2 {{ qcow2 }}
