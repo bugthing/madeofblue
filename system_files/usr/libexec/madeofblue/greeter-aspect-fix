@@ -1,0 +1,124 @@
+#!/usr/bin/python3
+"""Fix noctalia-greeter output mode when EDID prefers a wrong-aspect-ratio mode.
+
+On ultrawide monitors whose EDID lists a 16:9 compatibility mode (such as
+3840x2160) as preferred before the native ultrawide mode (such as 5120x1440),
+noctalia-greeter-compositor picks the first preferred mode and stretches the
+login screen horizontally.
+
+Runs as ExecStartPre on greetd.service after tmpfiles.d refreshes
+/var/lib/noctalia-greeter/greeter.toml. Inspects connected DRM connectors
+under /sys/class/drm/ and, when a connector's first mode aspect ratio differs
+from its EDID physical dimensions by more than 20%, appends an [output]
+section to greeter.toml selecting the best matching mode.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ASPECT_RATIO_TOLERANCE = 0.20
+DEFAULT_DRM_ROOT = Path("/sys/class/drm")
+DEFAULT_GREETER_TOML = Path("/var/lib/noctalia-greeter/greeter.toml")
+MODE_RE = re.compile(r"^(\d+)x(\d+)")
+CONNECTOR_RE = re.compile(r"^card\d+-(.+)$")
+
+
+def parse_edid_physical_cm(edid_bytes: bytes) -> tuple[int, int] | None:
+    """Return (width_cm, height_cm) from EDID bytes 21-22, or None if unavailable."""
+    if len(edid_bytes) < 23:
+        return None
+    phys_w, phys_h = edid_bytes[21], edid_bytes[22]
+    if phys_w <= 0 or phys_h <= 0:
+        return None
+    return phys_w, phys_h
+
+
+def parse_modes(modes_text: str) -> list[tuple[int, int]]:
+    """Parse unique (width, height) pairs from a DRM sysfs modes file, preserving order."""
+    seen: set[tuple[int, int]] = set()
+    result: list[tuple[int, int]] = []
+    for line in modes_text.splitlines():
+        match = MODE_RE.match(line.strip())
+        if not match:
+            continue
+        pair = (int(match.group(1)), int(match.group(2)))
+        if pair[0] > 0 and pair[1] > 0 and pair not in seen:
+            seen.add(pair)
+            result.append(pair)
+    return result
+
+
+def detect_greeter_output_fix(drm_root: Path = DEFAULT_DRM_ROOT) -> tuple[str, int, int] | None:
+    """Return (connector_name, width, height) if a connected output needs an aspect fix."""
+    if not drm_root.is_dir():
+        return None
+
+    for entry in sorted(drm_root.iterdir()):
+        conn_match = CONNECTOR_RE.match(entry.name)
+        if not conn_match:
+            continue
+        connector = conn_match.group(1)
+        try:
+            status = (entry / "status").read_text(encoding="utf-8").strip()
+            if status != "connected":
+                continue
+            phys = parse_edid_physical_cm((entry / "edid").read_bytes())
+            if phys is None:
+                continue
+            modes = parse_modes((entry / "modes").read_text(encoding="utf-8"))
+        except OSError:
+            continue
+
+        if len(modes) < 2:
+            continue
+
+        phys_aspect = phys[0] / phys[1]
+        cur_w, cur_h = modes[0]
+        cur_aspect = cur_w / cur_h
+        if abs(cur_aspect - phys_aspect) / phys_aspect <= ASPECT_RATIO_TOLERANCE:
+            continue
+
+        best_w, best_h = max(
+            modes,
+            key=lambda m: (
+                -abs((m[0] / m[1]) - phys_aspect),
+                m[0] * m[1],
+            ),
+        )
+        if (best_w, best_h) != (cur_w, cur_h):
+            return connector, best_w, best_h
+
+    return None
+
+
+def apply_greeter_output_fix(
+    greeter_toml: Path = DEFAULT_GREETER_TOML,
+    drm_root: Path = DEFAULT_DRM_ROOT,
+) -> bool:
+    """Append [output] to greeter.toml if needed and not already configured."""
+    if not greeter_toml.is_file():
+        return False
+    content = greeter_toml.read_text(encoding="utf-8")
+    if re.search(r"(?m)^\s*\[output\]\s*$", content):
+        return False
+
+    fix = detect_greeter_output_fix(drm_root)
+    if fix is None:
+        return False
+
+    connector, width, height = fix
+    block = f'\n[output]\nname = "{connector}"\nwidth = {width}\nheight = {height}\n'
+    greeter_toml.write_text(content.rstrip() + "\n" + block, encoding="utf-8")
+    return True
+
+
+def main() -> int:
+    apply_greeter_output_fix()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
