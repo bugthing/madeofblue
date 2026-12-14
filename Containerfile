@@ -65,6 +65,7 @@ RUN niri validate -c /etc/skel/.config/niri/config.kdl && \
     cmp -s /usr/share/pixmaps/madeofblue-logo.svg /usr/share/noctalia-greeter/assets/noctalia.svg && \
     cmp -s /usr/share/pixmaps/madeofblue-logo.svg /usr/share/noctalia/assets/noctalia.svg && \
     test -f /etc/skel/.config/foot/foot.ini && \
+    test -f /etc/ssh/sshd_config.d/10-madeofblue-key-only.conf && \
     test -f /usr/share/madeofblue/flatpak/overrides/com.bitwarden.desktop && \
     test -f /usr/lib/systemd/user/appimage-desktop-sync.service && \
     test -f /usr/lib/systemd/user/appimage-desktop-sync.timer && \
