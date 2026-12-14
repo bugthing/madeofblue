@@ -194,7 +194,7 @@ class SshClient:
 
     def run(self, script: str, check: bool = True, timeout: float = 60.0) -> subprocess.CompletedProcess[str]:
         res = subprocess.run(
-            [*self._base_cmd(), "bash", "-euo", "pipefail", "-s"],
+            [*self._base_cmd(), "bash", "-xeuo", "pipefail", "-s"],
             input=script,
             capture_output=True,
             text=True,
