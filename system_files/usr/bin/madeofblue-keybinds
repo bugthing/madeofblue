@@ -1,0 +1,141 @@
+#!/usr/bin/python3
+"""Display Niri keybindings from config.kdl in a scrollable Noctalia dmenu."""
+
+import argparse
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+
+SKEL_CONFIG = pathlib.Path("/etc/skel/.config/niri/config.kdl")
+
+
+def default_config_path() -> pathlib.Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = pathlib.Path(xdg) if xdg else pathlib.Path.home() / ".config"
+    user_config = base / "niri" / "config.kdl"
+    if user_config.exists():
+        return user_config
+    return SKEL_CONFIG
+
+
+def format_action(action: str) -> str:
+    action = action.strip().rstrip(";").strip()
+    if action.startswith("spawn "):
+        try:
+            parts = shlex.split(action[6:])
+        except ValueError:
+            return action
+        if len(parts) >= 3 and parts[0] == "noctalia" and parts[1] == "msg":
+            rest = " ".join(parts[2:]).replace("-", " ")
+            return rest[:1].upper() + rest[1:]
+        return " ".join(parts)
+
+    tokens = action.split()
+    if not tokens:
+        return action
+    verb = tokens[0].replace("-", " ")
+    verb = verb[:1].upper() + verb[1:]
+    rest = [t.strip('"') for t in tokens[1:]]
+    if rest:
+        return f"{verb} {' '.join(rest)}"
+    return verb
+
+
+def parse_binds(text: str) -> list[str]:
+    entries: list[str] = []
+    in_binds = False
+    depth = 0
+    section = ""
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not in_binds:
+            if re.match(r"^binds\s*\{", line):
+                in_binds = True
+                depth = line.count("{") - line.count("}")
+            continue
+
+        if not line:
+            continue
+
+        if line.startswith("//"):
+            sec_m = re.match(r"^//\s*─+\s*([^─(]+)", line)
+            if sec_m:
+                section = sec_m.group(1).strip()
+            continue
+
+        new_depth = depth + line.count("{") - line.count("}")
+        if depth == 1 and line == "}":
+            break
+
+        if depth == 1:
+            m = re.match(r"^(\S+)\s+(.*?)\{\s*(.+?)\s*;?\s*\}$", line)
+            if m:
+                key, props, action = m.groups()
+                key_display = re.sub(r"\bMod\+", "Super+", key)
+                title_m = re.search(r'hotkey-overlay-title="([^"]+)"', props)
+                if title_m:
+                    desc = re.sub(r"<[^>]+>", "", title_m.group(1))
+                else:
+                    desc = format_action(action)
+                if section:
+                    entries.append(f"{key_display}  —  {desc}  [{section}]")
+                else:
+                    entries.append(f"{key_display}  —  {desc}")
+
+        depth = new_depth
+        if depth <= 0:
+            break
+
+    return entries
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Show Niri keybindings in a scrollable Noctalia dmenu."
+    )
+    parser.add_argument(
+        "config",
+        nargs="?",
+        type=pathlib.Path,
+        help="Path to Niri config.kdl (defaults to ~/.config/niri/config.kdl)",
+    )
+    parser.add_argument(
+        "--print",
+        action="store_true",
+        dest="print_only",
+        help="Print formatted keybindings to stdout instead of opening dmenu",
+    )
+    args = parser.parse_args()
+
+    path = args.config if args.config is not None else default_config_path()
+    if not path.exists():
+        print(f"Niri config not found: {path}", file=sys.stderr)
+        return 1
+
+    entries = parse_binds(path.read_text(encoding="utf-8"))
+    payload = "\n".join(entries) + "\n"
+
+    if args.print_only:
+        try:
+            sys.stdout.write(payload)
+            sys.stdout.flush()
+        except BrokenPipeError:
+            pass
+        return 0
+
+    subprocess.run(
+        ["/usr/bin/noctalia", "dmenu", "-p", "Keybinds"],
+        input=payload,
+        text=True,
+        stdout=subprocess.DEVNULL,
+        check=False,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
