@@ -57,12 +57,14 @@ RUN test -f /usr/share/madeofblue/noctalia-plugins/agent/plugin.toml
 ### DEFAULT SESSION CONFIG
 ## Fail the build on a Niri config error, or a screensaver that cannot start.
 RUN niri validate -c /etc/skel/.config/niri/config.kdl && \
-    python3 -c "import ast, cairo, gi, json, sys; gi.require_version('Gtk', '4.0'); ast.parse(open(sys.argv[1]).read()); ast.parse(open(sys.argv[2]).read()); ast.parse(open(sys.argv[3]).read()); json.load(open(sys.argv[4]))" \
+    python3 -c "import ast, cairo, gi, json, sys; gi.require_version('Gtk', '4.0'); ast.parse(open(sys.argv[1]).read()); ast.parse(open(sys.argv[2]).read()); ast.parse(open(sys.argv[3]).read()); ast.parse(open(sys.argv[4]).read()); json.load(open(sys.argv[5]))" \
         /usr/libexec/madeofblue/screensaver.py \
         /usr/libexec/madeofblue/niri-aspect-fix \
         /usr/libexec/madeofblue/greeter-aspect-fix \
+        /usr/bin/madeofblue-keybinds \
         /etc/skel/.config/noctalia/palettes/MadeOfBlue.json && \
-    command -v appimage-desktop-sync madeofblue-screensaver foot grim htop jq kdeconnect-app kdeconnect-cli kdeconnect-indicator qemu-system-x86_64 qemu-img quickemu quickget qrencode stow swtpm virsh virt-install virt-manager virt-viewer wg wl-copy wl-paste xwayland-satellite && \
+    madeofblue-keybinds --print /etc/skel/.config/niri/config.kdl | grep -q "Super+K" && \
+    command -v appimage-desktop-sync madeofblue-keybinds madeofblue-screensaver foot grim htop jq kdeconnect-app kdeconnect-cli kdeconnect-indicator qemu-system-x86_64 qemu-img quickemu quickget qrencode stow swtpm virsh virt-install virt-manager virt-viewer wg wl-copy wl-paste xwayland-satellite && \
     cmp -s /usr/share/pixmaps/madeofblue-logo.svg /usr/share/noctalia-greeter/assets/noctalia.svg && \
     cmp -s /usr/share/pixmaps/madeofblue-logo.svg /usr/share/noctalia/assets/noctalia.svg && \
     test -f /etc/skel/.config/foot/foot.ini && \

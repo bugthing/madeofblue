@@ -73,7 +73,7 @@ window-rule {
 // Mod is Super. Mod+K lists these bindings on screen.
 binds {
     // ── Shell ────────────────────────────────────────────────────────────────
-    Mod+K { show-hotkey-overlay; }
+    Mod+K hotkey-overlay-title="Keybinds" { spawn "madeofblue-keybinds"; }
     Mod+Shift+Slash hotkey-overlay-title=null { show-hotkey-overlay; }
     Mod+Space hotkey-overlay-title="App launcher" { spawn "noctalia" "msg" "panel-toggle" "launcher"; }
     Mod+Escape hotkey-overlay-title="Session menu (lock, log out, power)" { spawn "noctalia" "msg" "panel-toggle" "session"; }
