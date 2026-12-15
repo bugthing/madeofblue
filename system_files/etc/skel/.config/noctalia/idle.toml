@@ -1,13 +1,16 @@
-# Idle: start the screensaver after 2 minutes, and lock the session after 5 minutes.
+# Idle: start the screensaver after 2 minutes, lock the session after 5 more
+# minutes (7 minutes total), and turn the screen off 3 minutes after locking
+# (10 minutes total).
 #
 # The screensaver should be visible before the lock screen activates.
-# Both timers count from the last input, and both respect idle inhibitors
-# (Mod+Ctrl+I "keep awake", or a browser playing video). Any input runs the
-# screensaver's resume_command, which closes it. Choices made in Settings go to
+# All unlocked timers count from the last input (`locked_timeout` counts from
+# when the session is locked), and all respect idle inhibitors (Mod+Ctrl+I
+# "keep awake", or a browser playing video). Any input runs the screensaver's
+# resume_command, which closes it. Choices made in Settings go to
 # settings.toml and override these.
 
 [idle]
-behavior_order = ["screensaver", "lock"]
+behavior_order = ["screensaver", "lock", "screen-off"]
 
 [idle.behavior.screensaver]
 enabled = true
@@ -19,8 +22,14 @@ resume_command = "madeofblue-screensaver stop"
 
 [idle.behavior.lock]
 enabled = true
-timeout = 300
+timeout = 420
 action = "lock"
+
+[idle.behavior.screen-off]
+enabled = true
+timeout = 600
+locked_timeout = 180
+action = "screen_off"
 
 # Note: The screensaver is designed to run fullscreen and should be visible
 # when the lock screen activates. If lock screen appears without screensaver,
