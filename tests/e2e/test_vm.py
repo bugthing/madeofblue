@@ -323,8 +323,9 @@ def run_e2e(qcow2_path: Path, artifacts_dir: Path, boot_timeout: float, ram_mb: 
                 """
                 systemctl is-active --quiet greetd.service
                 systemctl is-active --quiet sshd.service
-                sshd -T | grep -iqx 'passwordauthentication no'
-                sshd -T | grep -iqx 'kbdinteractiveauthentication no'
+                # Not grep -q: it exits early, and sshd's SIGPIPE fails the pipeline.
+                sshd -T | grep -ix 'passwordauthentication no' >/dev/null
+                sshd -T | grep -ix 'kbdinteractiveauthentication no' >/dev/null
                 systemctl is-active --quiet docker.socket
                 systemctl is-active --quiet podman.socket
                 systemctl is-active --quiet virtqemud.socket
