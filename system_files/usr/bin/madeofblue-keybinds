@@ -44,8 +44,28 @@ def format_action(action: str) -> str:
     return verb
 
 
+def load_config(path: pathlib.Path, seen: tuple[pathlib.Path, ...] = ()) -> str:
+    """Return a config's text with its `include "file"` lines replaced by the files."""
+    path = path.resolve()
+    if path in seen:
+        return ""
+    lines: list[str] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r'^\s*include\s+(?:optional=#?\w+\s+)?"([^"]+)"', line)
+        if not m:
+            lines.append(line)
+            continue
+        target = path.parent / pathlib.Path(m.group(1)).expanduser()
+        try:
+            lines.append(load_config(target, (*seen, path)))
+        except OSError as exc:
+            print(f"Skipping include {target}: {exc}", file=sys.stderr)
+    return "\n".join(lines)
+
+
 def parse_binds(text: str) -> list[str]:
-    entries: list[str] = []
+    # Keyed by binding: as in Niri, a later bind for the same key wins.
+    entries: dict[str, str] = {}
     in_binds = False
     depth = 0
     section = ""
@@ -56,6 +76,7 @@ def parse_binds(text: str) -> list[str]:
             if re.match(r"^binds\s*\{", line):
                 in_binds = True
                 depth = line.count("{") - line.count("}")
+                section = ""
             continue
 
         if not line:
@@ -69,7 +90,8 @@ def parse_binds(text: str) -> list[str]:
 
         new_depth = depth + line.count("{") - line.count("}")
         if depth == 1 and line == "}":
-            break
+            in_binds = False
+            continue
 
         if depth == 1:
             m = re.match(r"^(\S+)\s+(.*?)\{\s*(.+?)\s*;?\s*\}$", line)
@@ -82,15 +104,15 @@ def parse_binds(text: str) -> list[str]:
                 else:
                     desc = format_action(action)
                 if section:
-                    entries.append(f"{key_display}  —  {desc}  [{section}]")
+                    entries[key_display.lower()] = f"{key_display}  —  {desc}  [{section}]"
                 else:
-                    entries.append(f"{key_display}  —  {desc}")
+                    entries[key_display.lower()] = f"{key_display}  —  {desc}"
 
         depth = new_depth
         if depth <= 0:
-            break
+            in_binds = False
 
-    return entries
+    return list(entries.values())
 
 
 def main() -> int:
@@ -116,7 +138,7 @@ def main() -> int:
         print(f"Niri config not found: {path}", file=sys.stderr)
         return 1
 
-    entries = parse_binds(path.read_text(encoding="utf-8"))
+    entries = parse_binds(load_config(path))
     payload = "\n".join(entries) + "\n"
 
     if args.print_only:

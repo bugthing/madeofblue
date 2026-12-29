@@ -79,19 +79,29 @@ def _strip_kdl_comments(text: str) -> str:
     return "".join(out)
 
 
+def _read_config(path: Path, seen: tuple[Path, ...] = ()) -> str:
+    """Return a config's text, comments removed, followed by the files it includes."""
+    path = path.resolve()
+    if path in seen:
+        return ""
+    try:
+        text = _strip_kdl_comments(path.read_text(encoding="utf-8"))
+    except OSError:
+        return ""
+    parts = [text]
+    for name in re.findall(r'^\s*include\s+(?:optional=#?\w+\s+)?"([^"]+)"', text, re.MULTILINE):
+        parts.append(_read_config(path.parent / Path(name).expanduser(), (*seen, path)))
+    return "\n".join(parts)
+
+
 def configured_output_modes(config_path: Path | None = None) -> set[str]:
-    """Return output names/patterns that have an explicit `mode` in config.kdl."""
+    """Return output names/patterns with an explicit `mode` in config.kdl or its includes."""
     if config_path is None:
         xdg_config = os.environ.get("XDG_CONFIG_HOME")
         base = Path(xdg_config) if xdg_config else Path.home() / ".config"
         config_path = base / "niri" / "config.kdl"
 
-    try:
-        raw = config_path.read_text(encoding="utf-8")
-    except OSError:
-        return set()
-
-    cleaned = _strip_kdl_comments(raw)
+    cleaned = _read_config(config_path)
     configured: set[str] = set()
 
     # Scan top-level `output "<name>" { ... }` blocks and check for a `mode` node inside.
