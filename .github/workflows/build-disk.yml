@@ -3,8 +3,9 @@ name: Build disk images
 
 on:
   # Rebuild the disk images whenever main's container image is rebuilt (push,
-  # nightly schedule or manual run), so the installer ISO never ships an
-  # older image than ghcr.io/<owner>/madeofblue:latest.
+  # nightly schedule or manual run). The image arrives as :testing; once the
+  # QCOW2 built from it passes the VM tests it is tagged :latest, which is what
+  # installed systems update to.
   workflow_run:
     workflows: ["Build container image"]
     types: [completed]
@@ -33,7 +34,8 @@ on:
 env:
   IMAGE_NAME: ${{ github.event.repository.name }} # output of build.yml, keep in sync
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
-  DEFAULT_TAG: "latest"
+  # Pull requests publish no image, so test their disk config on :latest.
+  SOURCE_TAG: ${{ github.event_name == 'pull_request' && 'latest' || 'testing' }}
   # Pinned: the :latest pushed on 2026-12-07 breaks the anaconda-iso build
   # ("rpm: error reading from file"). This digest was :latest from 2026-11-24
   # to 2026-12-07. Unpin once a fixed builder is released.
@@ -47,7 +49,7 @@ jobs:
   build:
     name: Build disk images
     # A workflow_run trigger fires for every finished image build; skip the
-    # failed ones and pull request builds, which publish no :latest image.
+    # failed ones and pull request builds, which publish no :testing image.
     if: >-
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
@@ -60,7 +62,7 @@ jobs:
         disk-type: ["qcow2", "anaconda-iso"]
     permissions:
       contents: read
-      packages: read
+      packages: write # to tag the tested image :latest
       id-token: write
 
     steps:
@@ -98,13 +100,19 @@ jobs:
           # built from rather than main's current tip.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
+      - name: Resolve image digest
+        id: source
+        run: |
+          digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}:${SOURCE_TAG}")
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+
       - name: Build disk images
         id: build
         uses: osbuild/bootc-image-builder-action@028e4d28330efe546229eb9cb52aee78174d2347 # main
         with:
           builder-image: ${{ env.BIB_IMAGE }}
           config-file: ${{ matrix.disk-type == 'anaconda-iso' && './disk_config/iso.toml' || './disk_config/disk.toml' }}
-          image: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}
+          image: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.SOURCE_TAG }}
           chown: ${{ env.USER_UID }}:${{ env.USER_GID }}
           types: ${{ matrix.disk-type }}
           additional-args: --use-librepo=True --rootfs=btrfs
@@ -129,6 +137,30 @@ jobs:
           path: ${{ runner.temp }}/e2e-artifacts
           if-no-files-found: ignore
           retention-days: 7
+
+      # A step of the QCOW2 job, not a job after the matrix, so that a broken ISO
+      # build does not hold back updates.
+      - name: Promote tested image to latest
+        if: >-
+          matrix.disk-type == 'qcow2' && inputs.platform != 'arm64' &&
+          github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          DIGEST: ${{ steps.source.outputs.digest }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ github.token }}
+        run: |
+          image="docker://${IMAGE_REGISTRY}/${IMAGE_NAME}"
+          current=$(skopeo inspect --no-tags --format '{{.Digest}}' "${image}:${SOURCE_TAG}")
+          if [ "${current}" != "${DIGEST}" ]; then
+            echo "::error::${SOURCE_TAG} moved from ${DIGEST} to ${current} during the test; not promoting"
+            exit 1
+          fi
+          echo "${REGISTRY_PASSWORD}" | skopeo login ghcr.io -u "${REGISTRY_USER}" --password-stdin
+          today=$(date -u +%Y%m%d)
+          # The digest is unchanged, so the signature still applies.
+          for tag in latest "latest.${today}" "${today}"; do
+            skopeo copy --preserve-digests "${image}@${DIGEST}" "${image}:${tag}"
+          done
 
       - name: Upload disk images and Checksum to Job Artifacts
         if: inputs.upload-to-s3 != true && github.event_name != 'pull_request'

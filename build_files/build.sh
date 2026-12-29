@@ -157,6 +157,19 @@ if command -v firewall-offline-cmd >/dev/null 2>&1; then
     firewall-offline-cmd --add-service=kdeconnect
 fi
 
+### Require signed updates
+
+# Accept this image only when signed with cosign.pub (installed, with the
+# matching registries.d entry, from system_files/). build.yml must keep signing
+# in the .sig attachment format: containers/image ignores cosign's newer bundles.
+policy=/etc/containers/policy.json
+jq '.transports.docker["ghcr.io/bugthing/madeofblue"] = [{
+        type: "sigstoreSigned",
+        keyPath: "/etc/pki/containers/madeofblue.pub",
+        signedIdentity: {type: "matchRepository"}
+    }]' "$policy" >/tmp/policy.json
+install -m 0644 /tmp/policy.json "$policy"
+
 ### Enable services
 
 # greetd running the Noctalia greeter is the login screen.

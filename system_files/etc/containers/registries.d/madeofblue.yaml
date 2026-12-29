@@ -1,0 +1,5 @@
+# Look for this image's cosign signatures next to it in the registry. The policy
+# requiring them is added to /etc/containers/policy.json by build_files/build.sh.
+docker:
+  ghcr.io/bugthing/madeofblue:
+    use-sigstore-attachments: true
