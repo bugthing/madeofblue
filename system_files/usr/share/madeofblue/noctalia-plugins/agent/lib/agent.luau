@@ -308,7 +308,7 @@ function Agent:beginBatch(calls)
     end
     for _, id in ipairs(autoIds) do
       if self.batch == batch then
-        self:approve(id)
+        self:autoApprove(id)
       end
     end
     if self.batch ~= batch then
@@ -316,6 +316,38 @@ function Agent:beginBatch(calls)
     end
   end
   self:maybeContinue()
+end
+
+-- Approves a read without asking, once its path with symlinks resolved passes
+-- the path rules too: ~/notes may be a link into ~/.ssh. Until then, and if
+-- the path cannot be resolved, the call stays pending for the user.
+function Agent:autoApprove(id)
+  local d = self.deps
+  local item = self:find(id)
+  local gen = self.gen
+  local path = d.tools.subject(item.name, item.args, d.io)
+  d.io.run({ "realpath", "-mz", "--", path }, function(result)
+    if self.gen ~= gen or item.state ~= "pending" then
+      return
+    end
+    local real = string.gsub(result.stdout or "", "%z$", "")
+    if result.exitCode ~= 0 or real == "" then
+      return
+    end
+    local hit = d.redact.checkSubject(real, { home = d.home, protected = d.protected })
+    if not hit then
+      self:approve(id)
+      return
+    end
+    item.rule = hit.rule
+    if hit.level == "block" then
+      item.state = "refused"
+      item.sent = "refused: this touches a protected location (" .. hit.rule .. "). The user was not asked."
+      self:maybeContinue()
+    else
+      self:changed()
+    end
+  end)
 end
 
 function Agent:approve(id)

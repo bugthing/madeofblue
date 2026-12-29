@@ -54,6 +54,16 @@ T.describe("redact.checkSubject", function()
     T.eq(check("ls ~/.mozilla/firefox").rule, "browser profile")
   end)
 
+  T.it("flags the synced folders behind the credential links, and shell history", function()
+    local sync = "/home/u/container-volumes/syncthing/"
+    T.eq(check(sync .. "HomeSync/ssh/config").rule, "SSH keys")
+    T.eq(check(sync .. "HomeSync/gnupg").rule, "GnuPG keys")
+    T.eq(check(sync .. "PasswordStore").rule, "password store")
+    T.eq(check(sync .. "config/config.xml").rule, "Syncthing settings")
+    T.eq(check("~/.bash_history").rule, "shell history")
+    T.eq(check(sync .. "HomeSync/Notes/todo.md"), nil)
+  end)
+
   T.it("flags raw kubeconfig dumps", function()
     T.eq(check("kubectl config view --raw").rule, "kubeconfig")
     T.eq(check("kubectl config view --raw").level, "flag")

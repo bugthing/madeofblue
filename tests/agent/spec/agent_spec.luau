@@ -19,7 +19,7 @@ local function call(id, name, args)
   return sse({ choices = { { delta = { tool_calls = { { index = 0, id = id, ["function"] = { name = name, arguments = args } } } } } } })
 end
 
-local function setup(provider)
+local function setup(provider, autoApproveReads)
   local h = { requests = {}, runs = {} }
   local io = {
     home = "/home/u",
@@ -47,6 +47,7 @@ local function setup(provider)
     system = "sys",
     home = "/home/u",
     protected = { "/home/u/.local/state/agent" },
+    autoApproveReads = autoApproveReads,
     transport = function(req, onLine, onClose)
       local s = { req = req, onLine = onLine, onClose = onClose, stopped = false }
       s.stop = function()
@@ -473,12 +474,53 @@ T.describe("agent", function()
     local h = setup()
     h.agent:send("read")
     h.reply({ call("c1", "read_file", '{"path":"~/notes.txt"}') })
+    T.eq(h.runs[1].argv[1], "realpath")
+    T.eq(h.lastTool().state, "pending")
+    h.runs[1].cb({ exitCode = 0, stdout = "/home/u/notes.txt\0", stderr = "" })
     -- Auto-approved, executed, and immediately started next LLM round-trip.
     T.eq(h.lastTool().state, "done")
     T.eq(#h.requests, 2)
     h.reply({ call("c2", "read_file", '{"path":"~/.ssh/config"}') })
     T.eq(h.lastTool().state, "pending")
     T.eq(#h.requests, 2)
+  end)
+
+  T.it("asks when a harmless path is a symlink into a flagged one", function()
+    local h = setup()
+    h.agent:send("read")
+    h.reply({ call("c1", "read_file", '{"path":"~/notes"}') })
+    h.runs[1].cb({ exitCode = 0, stdout = "/home/u/.ssh/config\0", stderr = "" })
+    T.eq(h.lastTool().state, "pending")
+    T.eq(h.lastTool().rule, "SSH keys")
+    T.eq(#h.requests, 1)
+  end)
+
+  T.it("refuses a symlink into a protected location", function()
+    local h = setup()
+    h.agent:send("read")
+    h.reply({ call("c1", "read_file", '{"path":"~/notes"}') })
+    h.runs[1].cb({ exitCode = 0, stdout = "/etc/shadow\0", stderr = "" })
+    T.eq(h.lastTool().state, "refused")
+    T.eq(#h.requests, 2)
+  end)
+
+  T.it("asks when the path cannot be resolved, and ignores late answers", function()
+    local h = setup()
+    h.agent:send("read")
+    h.reply({ call("c1", "read_file", '{"path":"~/notes"}') })
+    h.runs[1].cb({ exitCode = 1, stdout = "", stderr = "x" })
+    T.eq(h.lastTool().state, "pending")
+    h.agent:skip(h.lastTool().id)
+    h.runs[1].cb({ exitCode = 0, stdout = "/home/u/notes\0", stderr = "" })
+    T.eq(h.lastTool().state, "skipped")
+  end)
+
+  T.it("asks for every read when auto-approval is off", function()
+    local h = setup(nil, false)
+    h.agent:send("read")
+    h.reply({ call("c1", "read_file", '{"path":"~/notes.txt"}') })
+    T.eq(h.lastTool().state, "pending")
+    T.eq(#h.runs, 0)
   end)
 
   T.it("supports approveAll and skipAll on pending batches", function()
