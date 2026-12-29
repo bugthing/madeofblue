@@ -19,7 +19,7 @@ for f in "$src"/*.AppImage; do
     tmp=$(mktemp)
     printf '[Desktop Entry]\nType=Application\nName=%s\nExec="%s"\nIcon=%s\nTerminal=false\nCategories=Utility;\nX-AppImage-Sync=true\n' \
         "$name" "$f" "$icon" >"$tmp"
-    cmp -s "$tmp" "$out" && rm "$tmp" || mv "$tmp" "$out"
+    if cmp -s "$tmp" "$out"; then rm "$tmp"; else mv "$tmp" "$out"; fi
 done
 
 # remove entries we created whose AppImage is gone

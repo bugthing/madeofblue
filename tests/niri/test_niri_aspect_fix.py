@@ -210,6 +210,20 @@ class TestNiriAspectFix(unittest.TestCase):
         fixes = niri_aspect_fix.select_mode_fixes(outputs, configured)
         self.assertEqual(fixes, [("DP-1", "5120x1440@60.000")])
 
+    def test_finds_modes_in_included_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg = Path(tmpdir) / "config.kdl"
+            cfg.write_text(
+                'include "outputs.kdl"\n// include "old.kdl"\ninclude optional=true "gone.kdl"\n',
+                encoding="utf-8",
+            )
+            (Path(tmpdir) / "outputs.kdl").write_text(
+                'include "config.kdl"\noutput "DP-2" { mode "5120x1440"; }\n', encoding="utf-8"
+            )
+            (Path(tmpdir) / "old.kdl").write_text('output "DP-9" { mode "1x1"; }\n', encoding="utf-8")
+            configured = niri_aspect_fix.configured_output_modes(cfg)
+        self.assertEqual(configured, {"DP-2"})
+
 
 if __name__ == "__main__":
     unittest.main()

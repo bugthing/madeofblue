@@ -35,6 +35,15 @@ local FLAG_FRAGMENTS = {
   { rule = "SSH keys", text = ".ssh" },
   { rule = "GnuPG keys", text = ".gnupg" },
   { rule = "password store", text = ".password-store" },
+  -- Where `ujust blueme syncthing` keeps the data behind ~/.ssh, ~/.gnupg and
+  -- ~/.password-store.
+  { rule = "SSH keys", text = "homesync/ssh" },
+  { rule = "GnuPG keys", text = "homesync/gnupg" },
+  { rule = "password store", text = "passwordstore" },
+  { rule = "Syncthing settings", text = "syncthing/config" },
+  { rule = "Syncthing settings", text = ".config/syncthing" },
+  { rule = "Syncthing settings", text = ".local/state/syncthing" },
+  { rule = "shell history", text = "_history" },
   { rule = "AWS credentials", text = ".aws" },
   { rule = "Kubernetes credentials", text = ".kube" },
   { rule = "container registry credentials", text = ".docker/config.json" },

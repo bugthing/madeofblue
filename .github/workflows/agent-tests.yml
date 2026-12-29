@@ -1,4 +1,4 @@
-name: Agent plugin tests
+name: Tests
 
 on:
   pull_request:
@@ -7,7 +7,7 @@ on:
       - "disk_config/**"
       - "scripts/**"
       - "system_files/**"
-      - "tests/agent/**"
+      - "tests/**"
       - ".github/workflows/agent-tests.yml"
   push:
     branches: [main]
@@ -16,7 +16,7 @@ on:
       - "disk_config/**"
       - "scripts/**"
       - "system_files/**"
-      - "tests/agent/**"
+      - "tests/**"
       - ".github/workflows/agent-tests.yml"
 
 permissions:
@@ -38,6 +38,9 @@ jobs:
       - name: Run unit tests
         run: luau tests/agent/run.luau
 
+      - name: Run script tests
+        run: python3 -m unittest discover -s tests/scripts && python3 -m unittest discover -s tests/niri
+
       - name: Validate TOML
         run: |
           python3 - <<'EOF'
@@ -57,5 +60,8 @@ jobs:
         run: |
           shellcheck build_files/*.sh scripts/*.sh \
             system_files/usr/bin/madeofblue-screensaver \
+            system_files/usr/bin/appimage-desktop-sync \
             system_files/usr/libexec/madeofblue/docker-group \
+            system_files/usr/libexec/madeofblue/virt-group \
+            system_files/usr/libexec/madeofblue/refresh \
             system_files/usr/libexec/madeofblue/blueme

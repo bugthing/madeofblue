@@ -5,6 +5,11 @@
 blueme step="all":
     /usr/libexec/madeofblue/blueme {{ step }}
 
+# Replace your config with the image's current defaults, keeping a backup (niri | noctalia | foot | gtk | all)
+[group('MadeOfBlue')]
+refresh what="":
+    /usr/libexec/madeofblue/refresh {{ what }}
+
 # Update system image, Flatpaks, Distrobox containers, and Homebrew packages
 [group('System')]
 update:

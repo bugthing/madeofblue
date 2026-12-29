@@ -304,7 +304,7 @@ lint:
     fi
     # Run shellcheck on all Bash scripts
     /usr/bin/find . -iname "*.sh" -type f -exec shellcheck "{}" ';'
-    shellcheck system_files/usr/bin/appimage-desktop-sync system_files/usr/bin/madeofblue-screensaver system_files/usr/libexec/madeofblue/docker-group system_files/usr/libexec/madeofblue/virt-group system_files/usr/libexec/madeofblue/blueme
+    shellcheck system_files/usr/bin/appimage-desktop-sync system_files/usr/bin/madeofblue-screensaver system_files/usr/libexec/madeofblue/docker-group system_files/usr/libexec/madeofblue/virt-group system_files/usr/libexec/madeofblue/blueme system_files/usr/libexec/madeofblue/refresh
 
 # Runs shfmt on all Bash scripts
 format:
@@ -317,12 +317,18 @@ format:
     fi
     # Run shfmt on all Bash scripts
     /usr/bin/find . -iname "*.sh" -type f -exec shfmt --write "{}" ';'
-    shfmt --write system_files/usr/bin/appimage-desktop-sync system_files/usr/bin/madeofblue-screensaver system_files/usr/libexec/madeofblue/docker-group system_files/usr/libexec/madeofblue/virt-group system_files/usr/libexec/madeofblue/blueme
+    shfmt --write system_files/usr/bin/appimage-desktop-sync system_files/usr/bin/madeofblue-screensaver system_files/usr/libexec/madeofblue/docker-group system_files/usr/libexec/madeofblue/virt-group system_files/usr/libexec/madeofblue/blueme system_files/usr/libexec/madeofblue/refresh
 
 # Run the agent plugin's Luau unit tests
 [group('Test')]
 test-agent:
     luau tests/agent/run.luau
+
+# Run the unit tests for the shell and Python scripts
+[group('Test')]
+test-scripts:
+    python3 -m unittest discover -s tests/scripts
+    python3 -m unittest discover -s tests/niri
 
 # Run end-to-end VM smoke tests against a built QCOW2 image
 [group('Test')]

@@ -89,6 +89,8 @@ local function makeAgent()
     system = SYSTEM_PROMPT,
     home = HOME,
     protected = { DATA_DIR },
+    -- A remote provider sees nothing the user has not clicked Run on.
+    autoApproveReads = Config.isLoopback(config.host),
     io = {
       home = HOME,
       run = noctalia.runAsync,

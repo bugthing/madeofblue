@@ -1,0 +1,45 @@
+#!/usr/bin/bash
+# Replace your copy of a config with the image's current default. /etc/skel only
+# reaches new accounts, so this is how existing ones pick up changes. Files that
+# differ are kept next to the new one as <name>.bak.<timestamp>.
+
+set -euo pipefail
+
+SKEL="${SKEL:-/etc/skel/.config}"
+DEST="${XDG_CONFIG_HOME:-$HOME/.config}"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+
+usage() {
+	echo "usage: ujust refresh <niri|noctalia|foot|gtk|all>" >&2
+	exit 2
+}
+
+refresh_dir() {
+	local src rel dst
+	while IFS= read -r -d '' src; do
+		rel="${src#"$SKEL/"}"
+		dst="$DEST/$rel"
+		if cmp -s "$src" "$dst"; then
+			echo "unchanged  $dst"
+			continue
+		fi
+		mkdir -p "$(dirname "$dst")"
+		if [ -e "$dst" ] || [ -L "$dst" ]; then
+			mv "$dst" "$dst.bak.$STAMP"
+			echo "backed up  $dst.bak.$STAMP"
+		fi
+		cp "$src" "$dst"
+		echo "refreshed  $dst"
+	done < <(find "$SKEL/$1" -type f -print0)
+}
+
+case "${1:-}" in
+niri | noctalia | foot) dirs=("$1") ;;
+gtk) dirs=(gtk-3.0 gtk-4.0) ;;
+all) dirs=(niri noctalia foot gtk-3.0 gtk-4.0) ;;
+*) usage ;;
+esac
+
+for dir in "${dirs[@]}"; do
+	refresh_dir "$dir"
+done

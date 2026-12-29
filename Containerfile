@@ -73,6 +73,8 @@ RUN niri validate -c /etc/skel/.config/niri/config.kdl && \
     test -f /usr/lib/systemd/user/appimage-desktop-sync.service && \
     test -f /usr/lib/systemd/user/appimage-desktop-sync.timer && \
     test -x /usr/libexec/madeofblue/blueme && \
+    test -x /usr/libexec/madeofblue/refresh && \
+    test -f /etc/pki/containers/madeofblue.pub && \
     test -x /usr/libexec/madeofblue/niri-aspect-fix && \
     test -x /usr/libexec/madeofblue/greeter-aspect-fix && \
     test -x /usr/libexec/madeofblue/virt-group
