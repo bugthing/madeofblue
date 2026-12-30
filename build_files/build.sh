@@ -132,19 +132,39 @@ grep -q '^-session.*pam_gnome_keyring' "$pam_greetd"
 
 ### Voice-to-text (Handy)
 
-# Install Handy's latest signed x86_64 RPM from GitHub Releases, along with
-# wtype (Wayland text injection on Niri) and libayatana-appindicator-gtk3
-# (system tray icon in Noctalia). Fedora 45 (RPM 6) requires a valid package
-# signature, so import Handy's release key and verify the RPM before installing.
-dnf5 install -y wtype libayatana-appindicator-gtk3
+# Install Handy's latest x86_64 RPM from GitHub Releases, along with wtype
+# (Wayland text injection on Niri), libayatana-appindicator-gtk3 (system tray
+# icon in Noctalia), openssl3-libs (Handy is built on Ubuntu 24.04 against
+# OpenSSL 3 without declaring libssl.so.3/libcrypto.so.3 in RPM Requires, while
+# Fedora 45 ships OpenSSL 4), and Handy's declared RPM runtime deps.
+dnf5 install -y \
+    wtype \
+    libayatana-appindicator-gtk3 \
+    openssl3-libs \
+    gtk-layer-shell \
+    libappindicator-gtk3 \
+    webkit2gtk4.1 \
+    gtk3
 rpm --import https://raw.githubusercontent.com/cjpais/Handy/main/handy-rpm.asc
 handy_release_url="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/cjpais/Handy/releases/latest)"
 handy_tag="${handy_release_url##*/}"
 [[ "$handy_tag" == v* ]]
 handy_ver="${handy_tag#v}"
 curl -fsSL "https://github.com/cjpais/Handy/releases/download/${handy_tag}/Handy-${handy_ver}-1.x86_64.rpm" -o /tmp/handy.rpm
-rpm --checksig /tmp/handy.rpm
-dnf5 install -y /tmp/handy.rpm
+if rpm --checksig /tmp/handy.rpm; then
+    dnf5 install -y /tmp/handy.rpm
+elif [[ "$handy_tag" == "v0.10.3" ]]; then
+    # v0.10.3 was published on 2026-12-07, two days before upstream added RPM
+    # signing for Fedora 45 / RPM 6 (cjpais/Handy#2624). Verify its exact
+    # SHA-256 digest and install with --nosignature; newer releases must pass
+    # full OpenPGP verification via rpm --checksig and dnf5 install above.
+    echo "3f018419d2efa734f0a9e355c406fa3cd8f8e49a640fd8570611f5f598ce83ee  /tmp/handy.rpm" | sha256sum -c -
+    rpm -K --nosignature /tmp/handy.rpm
+    rpm -i --nosignature /tmp/handy.rpm
+else
+    echo "Handy ${handy_tag} RPM failed OpenPGP signature verification" >&2
+    exit 1
+fi
 rm -f /tmp/handy.rpm
 
 ### Brand the OS as MadeOfBlue
