@@ -59,6 +59,10 @@ spawn-at-startup "lxpolkit"
 // notifications, and file sharing.
 spawn-at-startup "kdeconnect-indicator"
 
+// Handy offline voice-to-text daemon, hidden in the Noctalia system tray
+// until toggled with Mod+Ctrl+X.
+spawn-at-startup "handy" "--start-hidden"
+
 // The idle screensaver (madeofblue-screensaver, started by Noctalia after two
 // minutes idle) covers the whole output, bar included.
 window-rule {
@@ -79,6 +83,7 @@ binds {
     Mod+Ctrl+T hotkey-overlay-title="Toggle light/dark theme" { spawn "noctalia" "msg" "theme-mode-toggle"; }
     Mod+Ctrl+V hotkey-overlay-title="Clipboard history" { spawn "noctalia" "msg" "panel-toggle" "clipboard"; }
     Mod+Ctrl+E hotkey-overlay-title="Emoji picker" { spawn "noctalia" "msg" "panel-toggle" "launcher" "/emo"; }
+    Mod+Ctrl+X repeat=false hotkey-overlay-title="Voice to text" { spawn "handy" "--toggle-transcription"; }
     Mod+A hotkey-overlay-title="Agent" { spawn "noctalia" "msg" "panel-toggle" "madeofblue/agent:chat"; }
     Mod+Shift+L hotkey-overlay-title="Lock screen" { spawn "noctalia" "msg" "session" "lock"; }
     Mod+Shift+E { quit; }

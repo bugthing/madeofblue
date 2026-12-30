@@ -346,6 +346,7 @@ def run_e2e(qcow2_path: Path, artifacts_dir: Path, boot_timeout: float, ram_mb: 
             ssh.run(
                 """
                 command -v qemu-system-x86_64 qemu-img virsh virt-install virt-manager virt-viewer swtpm quickemu quickget
+                command -v handy wtype
                 virsh -c qemu:///system net-list --all
                 test -f /etc/dconf/db/local.d/01-madeofblue-virt-manager
                 """

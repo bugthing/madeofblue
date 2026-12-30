@@ -64,7 +64,8 @@ RUN niri validate -c /etc/skel/.config/niri/config.kdl && \
         /usr/bin/madeofblue-keybinds \
         /etc/skel/.config/noctalia/palettes/MadeOfBlue.json && \
     madeofblue-keybinds --print /etc/skel/.config/niri/config.kdl | grep -q "Super+K" && \
-    command -v appimage-desktop-sync madeofblue-keybinds madeofblue-screensaver foot grim htop jq kdeconnect-app kdeconnect-cli kdeconnect-indicator qemu-system-x86_64 qemu-img quickemu quickget qrencode stow swtpm virsh virt-install virt-manager virt-viewer wg wl-copy wl-paste xwayland-satellite && \
+    madeofblue-keybinds --print /etc/skel/.config/niri/config.kdl | grep -q "Super+Ctrl+X" && \
+    command -v appimage-desktop-sync madeofblue-keybinds madeofblue-screensaver foot grim handy htop jq kdeconnect-app kdeconnect-cli kdeconnect-indicator qemu-system-x86_64 qemu-img quickemu quickget qrencode stow swtpm virsh virt-install virt-manager virt-viewer wg wl-copy wl-paste wtype xwayland-satellite && \
     cmp -s /usr/share/pixmaps/madeofblue-logo.svg /usr/share/noctalia-greeter/assets/noctalia.svg && \
     cmp -s /usr/share/pixmaps/madeofblue-logo.svg /usr/share/noctalia/assets/noctalia.svg && \
     test -f /etc/skel/.config/foot/foot.ini && \

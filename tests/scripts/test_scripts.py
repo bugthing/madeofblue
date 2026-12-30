@@ -111,6 +111,11 @@ class ScriptTest(unittest.TestCase):
         out = self.run_cmd("python3", KEYBINDS, "--print", config).stdout
         self.assertEqual(out, "Super+Return  —  ghostty\nSuper+W  —  Close window  [Apps]\n")
 
+    def test_keybinds_default_config_includes_handy_toggle(self) -> None:
+        default_kdl = FILES / "usr/share/madeofblue/niri/default.kdl"
+        out = self.run_cmd("python3", KEYBINDS, "--print", default_kdl).stdout
+        self.assertIn("Super+Ctrl+X  —  Voice to text  [Shell]", out)
+
 
 if __name__ == "__main__":
     unittest.main()

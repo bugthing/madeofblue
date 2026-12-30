@@ -130,6 +130,23 @@ grep -q pam_gnome_keyring "$pam_greetd" || {
 grep -q '^-auth.*pam_gnome_keyring' "$pam_greetd"
 grep -q '^-session.*pam_gnome_keyring' "$pam_greetd"
 
+### Voice-to-text (Handy)
+
+# Install Handy's latest signed x86_64 RPM from GitHub Releases, along with
+# wtype (Wayland text injection on Niri) and libayatana-appindicator-gtk3
+# (system tray icon in Noctalia). Fedora 45 (RPM 6) requires a valid package
+# signature, so import Handy's release key and verify the RPM before installing.
+dnf5 install -y wtype libayatana-appindicator-gtk3
+rpm --import https://raw.githubusercontent.com/cjpais/Handy/main/handy-rpm.asc
+handy_release_url="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/cjpais/Handy/releases/latest)"
+handy_tag="${handy_release_url##*/}"
+[[ "$handy_tag" == v* ]]
+handy_ver="${handy_tag#v}"
+curl -fsSL "https://github.com/cjpais/Handy/releases/download/${handy_tag}/Handy-${handy_ver}-1.x86_64.rpm" -o /tmp/handy.rpm
+rpm --checksig /tmp/handy.rpm
+dnf5 install -y /tmp/handy.rpm
+rm -f /tmp/handy.rpm
+
 ### Brand the OS as MadeOfBlue
 
 # bootc-image-builder names the installer ISO's boot menu entries after NAME
