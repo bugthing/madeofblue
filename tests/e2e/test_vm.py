@@ -342,11 +342,18 @@ def run_e2e(qcow2_path: Path, artifacts_dir: Path, boot_timeout: float, ram_mb: 
                     raise AssertionError(f"Expected testuser in group '{required}', got: {groups}")
             print(f"testuser groups verified: {' '.join(groups)}")
 
-            # 4. Verify virtualization binaries and libvirt connection.
+            # 4. Verify virtualization binaries, libvirt connection, and Handy voice-to-text tooling.
             ssh.run(
                 """
                 command -v qemu-system-x86_64 qemu-img virsh virt-install virt-manager virt-viewer swtpm quickemu quickget
                 command -v handy wtype
+                handy_ldd="$(ldd /usr/bin/handy)"
+                ! grep "not found" <<<"$handy_ldd"
+                ldconfig -p | grep "libgtk-layer-shell.so.0" >/dev/null
+                ldconfig -p | grep "libayatana-appindicator3.so.1" >/dev/null
+                handy_help="$(handy --help)"
+                grep -- "--start-hidden" <<<"$handy_help" >/dev/null
+                grep -- "--toggle-transcription" <<<"$handy_help" >/dev/null
                 virsh -c qemu:///system net-list --all
                 test -f /etc/dconf/db/local.d/01-madeofblue-virt-manager
                 """
