@@ -104,6 +104,7 @@ binds {
 
     // ── Apps ─────────────────────────────────────────────────────────────────
     Mod+Return hotkey-overlay-title="Terminal" { spawn "foot"; }
+    Mod+Shift+B hotkey-overlay-title="Browser" { spawn "madeofblue-browser"; }
     Mod+Shift+F hotkey-overlay-title="File manager" { spawn "nautilus" "--new-window"; }
     Mod+Shift+N hotkey-overlay-title="Editor" { spawn "code"; }
     Mod+Shift+T hotkey-overlay-title="Activity monitor" { spawn "foot" "htop"; }

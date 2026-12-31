@@ -59,6 +59,7 @@ jobs:
       - name: Shellcheck scripts
         run: |
           shellcheck build_files/*.sh scripts/*.sh \
+            system_files/usr/bin/madeofblue-browser \
             system_files/usr/bin/madeofblue-screensaver \
             system_files/usr/bin/appimage-desktop-sync \
             system_files/usr/libexec/madeofblue/docker-group \

@@ -1,9 +1,10 @@
 #!/usr/bin/python3
-"""Tests for blueme, refresh and madeofblue-keybinds, with stubbed commands."""
+"""Tests for blueme, refresh, madeofblue-browser and madeofblue-keybinds, with stubbed commands."""
 
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from pathlib import Path
 
 FILES = Path(__file__).resolve().parents[2] / "system_files"
 LIBEXEC = FILES / "usr/libexec/madeofblue"
+BROWSER = FILES / "usr/bin/madeofblue-browser"
 KEYBINDS = FILES / "usr/bin/madeofblue-keybinds"
 
 STUBS = {
@@ -115,6 +117,117 @@ class ScriptTest(unittest.TestCase):
         default_kdl = FILES / "usr/share/madeofblue/niri/default.kdl"
         out = self.run_cmd("python3", KEYBINDS, "--print", default_kdl).stdout
         self.assertIn("Super+Ctrl+X  —  Voice to text  [Shell]", out)
+
+    def test_keybinds_default_config_includes_browser(self) -> None:
+        default_kdl = FILES / "usr/share/madeofblue/niri/default.kdl"
+        out = self.run_cmd("python3", KEYBINDS, "--print", default_kdl).stdout
+        self.assertIn("Super+Shift+B  —  Browser  [Apps]", out)
+
+
+class BrowserLauncherTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.log = self.tmp / "launch.log"
+
+    def write_stub(self, name: str, body: str) -> Path:
+        path = self.bin / name
+        path.write_text(f"#!/usr/bin/bash\n{body}\n")
+        path.chmod(0o755)
+        return path
+
+    def run_browser(
+        self, *args: str, browser_env: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        # Use a minimal PATH with only stubs and basename so host browsers or
+        # flatpak cannot leak into fallback tests.
+        sys_bin = self.tmp / "sysbin"
+        sys_bin.mkdir(exist_ok=True)
+        basename_path = shutil.which("basename")
+        assert basename_path is not None
+        link = sys_bin / "basename"
+        if not link.exists():
+            link.symlink_to(basename_path)
+        env = {
+            "HOME": str(self.tmp),
+            "PATH": f"{self.bin}:{sys_bin}",
+            "LAUNCH_LOG": str(self.log),
+        }
+        if browser_env is not None:
+            env["BROWSER"] = browser_env
+        bash_path = shutil.which("bash") or "/usr/bin/bash"
+        return subprocess.run(
+            [bash_path, str(BROWSER), *args],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_launches_default_xdg_browser_with_args(self) -> None:
+        self.write_stub("xdg-settings", 'echo "com.google.Chrome.desktop"')
+        self.write_stub("gtk-launch", 'echo "gtk-launch $*" >>"$LAUNCH_LOG"')
+        res = self.run_browser("https://example.com")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(
+            self.log.read_text(),
+            "gtk-launch -- com.google.Chrome.desktop https://example.com\n",
+        )
+
+    def test_falls_back_to_xdg_mime_when_xdg_settings_empty(self) -> None:
+        self.write_stub("xdg-settings", "exit 4")
+        self.write_stub(
+            "xdg-mime",
+            'if [ "$3" = "x-scheme-handler/https" ]; then echo "app.zen_browser.zen.desktop"; fi',
+        )
+        self.write_stub("gtk-launch", 'echo "gtk-launch $*" >>"$LAUNCH_LOG"')
+        res = self.run_browser()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.log.read_text(), "gtk-launch -- app.zen_browser.zen.desktop\n")
+
+    def test_falls_back_to_preinstalled_desktop_when_default_missing(self) -> None:
+        self.write_stub("xdg-settings", 'echo "org.mozilla.firefox.desktop"')
+        self.write_stub(
+            "gtk-launch",
+            'echo "try $2" >>"$LAUNCH_LOG"\n'
+            '[ "$2" = "com.google.Chrome.desktop" ] || exit 2',
+        )
+        res = self.run_browser()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        # org.mozilla.firefox.desktop is tried once (not duplicated by fallback list).
+        self.assertEqual(
+            self.log.read_text(),
+            "try org.mozilla.firefox.desktop\ntry com.google.Chrome.desktop\n",
+        )
+
+    def test_falls_back_to_flatpak_run_when_gtk_launch_unavailable(self) -> None:
+        self.write_stub(
+            "flatpak",
+            'case "$1" in\n'
+            'info) [ "$2" = "com.google.Chrome" ] ;;\n'
+            'run) shift; echo "flatpak-run $*" >>"$LAUNCH_LOG" ;;\n'
+            "esac",
+        )
+        res = self.run_browser()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.log.read_text(), "flatpak-run com.google.Chrome\n")
+
+    def test_honors_browser_env_and_skips_self_recursion(self) -> None:
+        self.write_stub("custom-browser", 'echo "custom $*" >>"$LAUNCH_LOG"')
+        res = self.run_browser(
+            "https://madeofblue.local",
+            browser_env="madeofblue-browser:/usr/bin/madeofblue-browser:custom-browser",
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.log.read_text(), "custom https://madeofblue.local\n")
+
+    def test_errors_when_no_browser_found(self) -> None:
+        res = self.run_browser()
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("no web browser found", res.stderr)
 
 
 if __name__ == "__main__":

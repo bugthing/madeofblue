@@ -1,0 +1,71 @@
+#!/usr/bin/bash
+# Open the user's default web browser, falling back to the preinstalled
+# Flatpak browsers or a native browser on PATH.
+
+set -euo pipefail
+
+tried_desktops=()
+
+launch_desktop() {
+    local desktop="${1:-}"
+    local seen
+    shift || true
+    [ -n "$desktop" ] || return 1
+    for seen in "${tried_desktops[@]}"; do
+        [ "$seen" = "$desktop" ] && return 1
+    done
+    tried_desktops+=("$desktop")
+    command -v gtk-launch >/dev/null 2>&1 || return 1
+    gtk-launch -- "$desktop" "$@"
+}
+
+# 1. Honor an explicit $BROWSER (colon-separated, per Unix convention),
+#    guarding against self-recursion if $BROWSER points to this wrapper.
+if [ -n "${BROWSER:-}" ]; then
+    IFS=: read -ra browser_entries <<<"$BROWSER"
+    for entry in "${browser_entries[@]}"; do
+        [ -n "$entry" ] || continue
+        [ "$(basename -- "$entry")" = "madeofblue-browser" ] && continue
+        if [[ "$entry" == *.desktop ]]; then
+            launch_desktop "$entry" "$@" && exit 0
+        elif command -v "$entry" >/dev/null 2>&1; then
+            exec "$entry" "$@"
+        fi
+    done
+fi
+
+# 2. Launch the XDG default web browser.
+if command -v xdg-settings >/dev/null 2>&1; then
+    default_browser="$(xdg-settings get default-web-browser 2>/dev/null || true)"
+    launch_desktop "$default_browser" "$@" && exit 0
+fi
+
+if command -v xdg-mime >/dev/null 2>&1; then
+    for mime in x-scheme-handler/https x-scheme-handler/http; do
+        default_browser="$(xdg-mime query default "$mime" 2>/dev/null || true)"
+        launch_desktop "$default_browser" "$@" && exit 0
+    done
+fi
+
+# 3. Fall back to MadeOfBlue's preinstalled Flatpak browsers.
+for desktop in org.mozilla.firefox.desktop com.google.Chrome.desktop; do
+    launch_desktop "$desktop" "$@" && exit 0
+done
+
+if command -v flatpak >/dev/null 2>&1; then
+    for app_id in org.mozilla.firefox com.google.Chrome; do
+        if flatpak info "$app_id" >/dev/null 2>&1; then
+            exec flatpak run "$app_id" "$@"
+        fi
+    done
+fi
+
+# 4. Fall back to common native browser binaries.
+for bin in firefox google-chrome google-chrome-stable chromium chromium-browser brave-browser; do
+    if command -v "$bin" >/dev/null 2>&1; then
+        exec "$bin" "$@"
+    fi
+done
+
+echo "madeofblue-browser: no web browser found" >&2
+exit 1

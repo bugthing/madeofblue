@@ -64,8 +64,9 @@ RUN niri validate -c /etc/skel/.config/niri/config.kdl && \
         /usr/bin/madeofblue-keybinds \
         /etc/skel/.config/noctalia/palettes/MadeOfBlue.json && \
     madeofblue-keybinds --print /etc/skel/.config/niri/config.kdl | grep -q "Super+K" && \
+    madeofblue-keybinds --print /etc/skel/.config/niri/config.kdl | grep -q "Super+Shift+B" && \
     madeofblue-keybinds --print /etc/skel/.config/niri/config.kdl | grep -q "Super+Ctrl+X" && \
-    command -v appimage-desktop-sync madeofblue-keybinds madeofblue-screensaver foot grim handy htop jq kdeconnect-app kdeconnect-cli kdeconnect-indicator qemu-system-x86_64 qemu-img quickemu quickget qrencode stow swtpm virsh virt-install virt-manager virt-viewer wg wl-copy wl-paste wtype xwayland-satellite && \
+    command -v appimage-desktop-sync madeofblue-browser madeofblue-keybinds madeofblue-screensaver foot grim gtk-launch handy htop jq kdeconnect-app kdeconnect-cli kdeconnect-indicator qemu-system-x86_64 qemu-img quickemu quickget qrencode stow swtpm virsh virt-install virt-manager virt-viewer wg wl-copy wl-paste wtype xdg-mime xdg-settings xwayland-satellite && \
     ldd /usr/bin/handy >/dev/null && \
     ! ldd /usr/bin/handy | grep "not found" && \
     ldconfig -p | grep "libgtk-layer-shell.so.0" >/dev/null && \
