@@ -9,6 +9,7 @@ input {
         tap
         natural-scroll
     }
+    focus-follows-mouse max-scroll-amount="0%"
 }
 
 // Ask apps to drop their own title bars and window borders (client-side
