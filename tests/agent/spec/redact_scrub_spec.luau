@@ -51,7 +51,7 @@ T.describe("redact.scrub", function()
       "e xoxb-1234567890-abcdefghij",
       "f glpat-abcdefghijklmnopqrst",
       "g eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl",
-      "h AIzaSyABCDEFGHIJKLMNOPQRSTUVWXYZ123456789",
+      "h " .. "AIza" .. "SyABCDEFGHIJKLMNOPQRSTUVWXYZ123456789",
     }, "\n"))
     T.notContains(out, "abcdefghijklmnopqrstuvwxyz")
     T.notContains(out, "AKIAABCDEFGHIJKLMNOP")

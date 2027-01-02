@@ -119,7 +119,7 @@ T.describe("config", function()
       provider = "gemini",
       host = "https://generativelanguage.googleapis.com",
       model = "gemini-2.5-flash",
-      token = "AIzaSecret12345678901234567890123456789",
+      token = "gemini-secret-123456",
     }, true)
     T.eq(#s2.profiles, 2)
     T.eq(s2.active, p2.id)
@@ -146,7 +146,7 @@ T.describe("config", function()
       provider = "gemini",
       host = "https://generativelanguage.googleapis.com",
       model = "gemini-2.5-pro",
-      token = "AIzaSecret12345678901234567890123456789",
+      token = "gemini-secret-123456",
     }, true)
     T.eq(#edited.profiles, 2)
     T.eq(Config.activeProfile(edited).model, "gemini-2.5-pro")

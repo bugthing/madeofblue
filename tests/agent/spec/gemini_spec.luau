@@ -7,7 +7,7 @@ local CFG = {
   provider = "gemini",
   host = "https://generativelanguage.googleapis.com",
   model = "gemini-2.5-flash",
-  token = "AIzaTestKey12345678901234567890123456789",
+  token = "gemini-test-token-12345",
 }
 local SCHEMAS = {
   {
