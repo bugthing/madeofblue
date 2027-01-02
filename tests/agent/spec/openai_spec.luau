@@ -84,8 +84,37 @@ T.describe("openai adapter", function()
     T.eq(st.error, "overloaded")
   end)
 
+  T.it("preserves extra_content on tool calls for OpenAI-compatible Gemini proxies", function()
+    local st = OpenAI.newStream(json)
+    OpenAI.applyEvent(st, {
+      choices = {
+        {
+          delta = {
+            tool_calls = {
+              {
+                index = 0,
+                id = "c1",
+                ["function"] = { name = "run_command", arguments = '{"command":"ls"}' },
+                extra_content = { google = { thought_signature = "SIG_OAI" } },
+              },
+            },
+          },
+        },
+      },
+    })
+    local reply = OpenAI.finish(st)
+    T.eq(reply.toolCalls[1].extraContent.google.thought_signature, "SIG_OAI")
+    local msgs = OpenAI.toWire("sys", {
+      { role = "user", text = "hi" },
+      { role = "assistant", text = "", toolCalls = reply.toolCalls },
+    })
+    T.eq(msgs[3].tool_calls[1].extra_content.google.thought_signature, "SIG_OAI")
+  end)
+
   T.it("builds a non-streaming test request", function()
-    local body = json.decode(OpenAI.testRequest(CFG, json).body)
+    local req = OpenAI.testRequest(CFG, json)
+    T.contains(table.concat(req.headers, "\n"), "Accept: application/json")
+    local body = json.decode(req.body)
     T.eq(body.model, "m1")
     T.eq(body.stream, nil)
   end)

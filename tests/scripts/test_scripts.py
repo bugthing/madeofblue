@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -82,6 +84,47 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertNotIn("delete", self.log.read_text())
         self.assert_key_removed()
+
+    def test_agent_config_upsert_migrates_legacy_and_preserves_other_providers(self) -> None:
+        cfg_dir = self.home / ".local/state/noctalia/plugins/data/madeofblue/agent"
+        cfg_dir.mkdir(parents=True)
+        cfg_path = cfg_dir / "config.json"
+        cfg_path.write_text(
+            json.dumps(
+                {
+                    "provider": "openai",
+                    "host": "http://aipro.lan:11435/v1",
+                    "model": "qwen3",
+                    "token": "",
+                }
+            )
+        )
+        res = self.blueme(
+            'agent_config_upsert gemini "Gemini" "https://generativelanguage.googleapis.com" "gemini-2.5-flash" "AIzaFakeToken12345"'
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(cfg_path.read_text())
+        self.assertEqual(data["active"], "gemini")
+        self.assertEqual(len(data["profiles"]), 2)
+        self.assertEqual(data["profiles"][0]["provider"], "openai")
+        self.assertEqual(data["profiles"][0]["model"], "qwen3")
+        self.assertEqual(data["profiles"][1]["provider"], "gemini")
+        self.assertEqual(data["profiles"][1]["model"], "gemini-2.5-flash")
+        self.assertEqual(stat.S_IMODE(cfg_path.stat().st_mode), 0o600)
+
+        # Updating an existing profile updates in place rather than duplicating.
+        res2 = self.blueme(
+            'agent_config_upsert gemini "Gemini" "https://generativelanguage.googleapis.com" "gemini-2.5-pro" "AIzaUpdatedToken123"'
+        )
+        self.assertEqual(res2.returncode, 0, res2.stderr)
+        data2 = json.loads(cfg_path.read_text())
+        self.assertEqual(len(data2["profiles"]), 2)
+        self.assertEqual(data2["profiles"][1]["model"], "gemini-2.5-pro")
+        self.assertEqual(data2["profiles"][1]["token"], "AIzaUpdatedToken123")
+
+        listed = self.blueme("agent_list_profiles").stdout
+        self.assertIn("* Gemini [gemini]", listed)
+        self.assertIn("openai", listed)
 
     def assert_key_removed(self) -> None:
         conf = Path(Path(f"{self.log}.conf").read_text().strip())

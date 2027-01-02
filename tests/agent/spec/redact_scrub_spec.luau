@@ -51,13 +51,16 @@ T.describe("redact.scrub", function()
       "e xoxb-1234567890-abcdefghij",
       "f glpat-abcdefghijklmnopqrst",
       "g eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl",
+      "h AIzaSyABCDEFGHIJKLMNOPQRSTUVWXYZ123456789",
     }, "\n"))
     T.notContains(out, "abcdefghijklmnopqrstuvwxyz")
     T.notContains(out, "AKIAABCDEFGHIJKLMNOP")
     T.notContains(out, "xoxb-")
     T.notContains(out, "glpat-")
     T.notContains(out, "eyJhbGci")
+    T.notContains(out, "AIzaSy")
     T.contains(out, "[REDACTED:anthropic-key]")
+    T.contains(out, "[REDACTED:google-api-key]")
     T.contains(out, "[REDACTED:api-key]")
     T.contains(out, "[REDACTED:github-token]")
     T.contains(out, "[REDACTED:aws-key]")

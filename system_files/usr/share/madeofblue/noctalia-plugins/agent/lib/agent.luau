@@ -15,12 +15,13 @@ function Agent.errorMessage(status, body, json)
   local msg
   local ok, data = pcall(json.decode, body or "")
   if ok and type(data) == "table" then
-    if type(data.error) == "table" then
-      msg = data.error.message
-    elseif type(data.error) == "string" then
-      msg = data.error
+    local root = (type(data[1]) == "table") and data[1] or data
+    if type(root.error) == "table" then
+      msg = root.error.message
+    elseif type(root.error) == "string" then
+      msg = root.error
     end
-    msg = msg or data.message
+    msg = msg or root.message
   end
   if type(msg) ~= "string" or msg == "" then
     msg = string.sub(body or "", 1, 300)
@@ -82,6 +83,11 @@ function Agent:find(id)
 end
 
 function Agent:secrets()
+  if type(self.deps.secrets) == "function" then
+    return self.deps.secrets()
+  elseif type(self.deps.secrets) == "table" then
+    return self.deps.secrets
+  end
   return { self.deps.config.token }
 end
 
@@ -232,7 +238,7 @@ function Agent:onClose(result)
     return
   end
   local reply = self.deps.provider.finish(st)
-  table.insert(self.history, { role = "assistant", text = reply.text, toolCalls = reply.toolCalls })
+  table.insert(self.history, { role = "assistant", text = reply.text, toolCalls = reply.toolCalls, parts = reply.parts })
   if self.current and self.current.text == "" then
     self:remove(self.current)
   end
@@ -260,7 +266,7 @@ function Agent:beginBatch(calls)
   self.batch = batch
   local anyInvalid = false
   for _, c in ipairs(calls) do
-    local item = self:push({ kind = "tool", callId = c.id, name = c.name })
+    local item = self:push({ kind = "tool", callId = c.id, providerId = c.providerId, name = c.name })
     table.insert(batch.items, item)
     local args, err = d.tools.parseArgs(c.name, c.argsJson, d.json)
     if not args then
@@ -481,7 +487,7 @@ end
 function Agent:commitBatch()
   local results = {}
   for _, it in ipairs(self.batch.items) do
-    table.insert(results, { id = it.callId, name = it.name, content = it.sent })
+    table.insert(results, { id = it.callId, providerId = it.providerId, name = it.name, content = it.sent })
   end
   table.insert(self.history, { role = "tool_results", results = results })
   self.batch = nil

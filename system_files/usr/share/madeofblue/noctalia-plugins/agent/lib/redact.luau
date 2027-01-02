@@ -168,6 +168,7 @@ local TOKEN_RULES = {
   -- No END line (cut off, or pasted partially): redact to the end of the text.
   { kind = "private-key", pattern = "%-%-%-%-%-BEGIN [%w ]*PRIVATE KEY[%w ]*%-%-%-%-%-.*" },
   { kind = "anthropic-key", pattern = "%f[%w]sk%-ant%-[%w%-_]+", min = 20 },
+  { kind = "google-api-key", pattern = "%f[%w]AIza[%w%-_]+", min = 35 },
   { kind = "api-key", pattern = "%f[%w]sk%-[%w%-_]+", min = 20 },
   { kind = "github-token", pattern = "%f[%w]gh[pousr]_%w+", min = 20 },
   { kind = "github-token", pattern = "%f[%w]github_pat_[%w_]+", min = 30 },

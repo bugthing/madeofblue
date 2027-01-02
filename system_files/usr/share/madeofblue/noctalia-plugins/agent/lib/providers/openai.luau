@@ -3,8 +3,11 @@
 -- OpenRouter, vLLM, ...). Pure module: no require, no noctalia.*.
 local M = {}
 
-local function headers(cfg)
-  local h = { "Content-Type: application/json", "Accept: text/event-stream" }
+local function headers(cfg, stream)
+  local h = {
+    "Content-Type: application/json",
+    stream == false and "Accept: application/json" or "Accept: text/event-stream",
+  }
   if cfg.token ~= "" then
     table.insert(h, "Authorization: Bearer " .. cfg.token)
   end
@@ -21,7 +24,11 @@ function M.toWire(system, history)
       if m.toolCalls and #m.toolCalls > 0 then
         msg.tool_calls = {}
         for _, c in ipairs(m.toolCalls) do
-          table.insert(msg.tool_calls, { id = c.id, type = "function", ["function"] = { name = c.name, arguments = c.argsJson } })
+          local wireCall = { id = c.id, type = "function", ["function"] = { name = c.name, arguments = c.argsJson } }
+          if c.extraContent ~= nil then
+            wireCall.extra_content = c.extraContent
+          end
+          table.insert(msg.tool_calls, wireCall)
         end
       end
       table.insert(msgs, msg)
@@ -51,7 +58,7 @@ function M.testRequest(cfg, json)
   return {
     url = cfg.host .. "/chat/completions",
     method = "POST",
-    headers = headers(cfg),
+    headers = headers(cfg, false),
     body = json.encode({ model = cfg.model, messages = { { role = "user", content = "Reply with OK." } } }),
   }
 end
@@ -114,13 +121,16 @@ function M.applyEvent(st, ev)
     st.last = idx
     local call = st.calls[idx]
     if not call then
-      call = { id = "", name = "", argsJson = "" }
+      call = { id = "", name = "", argsJson = "", extraContent = nil }
       st.calls[idx] = call
       table.insert(st.order, idx)
     end
     if hasId then
       call.id = tc.id
       st.keyById[tc.id] = idx
+    end
+    if tc.extra_content ~= nil then
+      call.extraContent = tc.extra_content
     end
     local fn = tc["function"]
     if fn then
@@ -140,11 +150,15 @@ function M.finish(st)
   local calls = {}
   for _, idx in ipairs(st.order) do
     local c = st.calls[idx]
-    table.insert(calls, {
+    local out = {
       id = c.id ~= "" and c.id or ("call_" .. tostring(idx)),
       name = c.name,
       argsJson = c.argsJson ~= "" and c.argsJson or "{}",
-    })
+    }
+    if c.extraContent ~= nil then
+      out.extraContent = c.extraContent
+    end
+    table.insert(calls, out)
   end
   return { text = st.text, toolCalls = calls }
 end

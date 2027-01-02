@@ -4,6 +4,7 @@ local json = require("../support/json")
 local Agent = require("../../../system_files/usr/share/madeofblue/noctalia-plugins/agent/lib/agent")
 local OpenAI = require("../../../system_files/usr/share/madeofblue/noctalia-plugins/agent/lib/providers/openai")
 local Anthropic = require("../../../system_files/usr/share/madeofblue/noctalia-plugins/agent/lib/providers/anthropic")
+local Gemini = require("../../../system_files/usr/share/madeofblue/noctalia-plugins/agent/lib/providers/gemini")
 local Tools = require("../../../system_files/usr/share/madeofblue/noctalia-plugins/agent/lib/tools")
 local Redact = require("../../../system_files/usr/share/madeofblue/noctalia-plugins/agent/lib/redact")
 
@@ -366,6 +367,74 @@ T.describe("agent", function()
     })
     T.eq(h.agent.status, "idle")
     T.eq(h.lastItem().text, "None.")
+  end)
+
+  T.it("runs a tool round trip through the Gemini adapter preserving thoughtSignature", function()
+    local h = setup(Gemini)
+    h.agent.deps.config = {
+      provider = "gemini",
+      host = "https://generativelanguage.googleapis.com",
+      model = "gemini-2.5-flash",
+      token = TOKEN,
+    }
+    h.agent:send("what windows are open?")
+    T.contains(h.requests[1].req.url, "/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse")
+    h.reply({
+      sse({
+        candidates = {
+          {
+            content = {
+              role = "model",
+              parts = {
+                { thought = true, text = "thinking...", thoughtSignature = "SIG_T" },
+                { text = "Checking." },
+                {
+                  functionCall = { id = "fc_9", name = "run_command", args = { command = "niri msg -j windows" } },
+                  thoughtSignature = "SIG_FC",
+                },
+              },
+            },
+          },
+        },
+      }),
+    })
+    local item = h.lastTool()
+    T.eq(item.state, "pending")
+    T.eq(item.args.command, "niri msg -j windows")
+    h.agent:approve(item.id)
+    h.runs[1].cb({ exitCode = 0, stdout = "[]", stderr = "" })
+    T.eq(#h.requests, 2)
+    local contents = h.body().contents
+    T.eq(#contents, 3)
+    T.eq(contents[2].role, "model")
+    T.eq(contents[2].parts[1].thoughtSignature, "SIG_T")
+    T.eq(contents[2].parts[3].thoughtSignature, "SIG_FC")
+    T.eq(contents[2].parts[3].functionCall.id, "fc_9")
+    T.eq(contents[3].role, "user")
+    T.eq(contents[3].parts[1].functionResponse.id, "fc_9")
+    T.eq(contents[3].parts[1].functionResponse.name, "run_command")
+    T.contains(contents[3].parts[1].functionResponse.response.output, "exit code: 0")
+    h.reply({
+      sse({ candidates = { { content = { role = "model", parts = { { text = "None." } } } } } }),
+    })
+    T.eq(h.agent.status, "idle")
+    T.eq(h.lastItem().text, "None.")
+  end)
+
+  T.it("extracts error messages from Gemini array error payloads", function()
+    local msg = Agent.errorMessage(400, '[{"error":{"code":400,"message":"API key not valid"}}]', json)
+    T.eq(msg, "HTTP 400: API key not valid")
+  end)
+
+  T.it("scrubs tokens from all configured providers when deps.secrets is provided", function()
+    local h = setup()
+    local otherToken = "other-provider-SECRET-999"
+    h.agent.deps.secrets = function()
+      return { TOKEN, otherToken }
+    end
+    h.agent:send("leak " .. otherToken)
+    T.notContains(h.requests[1].req.body, otherToken)
+    T.contains(h.requests[1].req.body, "[REDACTED:agent-token]")
   end)
 
   T.it("returns a mixed batch's results in call order", function()

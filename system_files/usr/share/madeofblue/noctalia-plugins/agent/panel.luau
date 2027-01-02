@@ -10,6 +10,7 @@ local Agent = require("./lib/agent.luau")
 local PROVIDERS = {
   openai = require("./lib/providers/openai.luau"),
   anthropic = require("./lib/providers/anthropic.luau"),
+  gemini = require("./lib/providers/gemini.luau"),
 }
 
 local DATA_DIR = assert(noctalia.pluginDataDir(), "agent: no plugin data directory")
@@ -37,18 +38,40 @@ local STATE_LABELS = {
 }
 
 local view = "setup" -- "setup" | "chat"
+local store = nil
 local config = nil
+local lastRawConfig = nil
 local configNotice = nil
 local agent = nil
-local form = { providerIndex = 0, host = "", model = "", token = "", rev = 0, error = nil, saving = false, saveGen = 0 }
+local form = {
+  editingId = nil,
+  name = "",
+  providerIndex = 0,
+  host = "",
+  model = "",
+  token = "",
+  rev = 0,
+  error = nil,
+  saving = false,
+  saveGen = 0,
+}
 local draft = ""
 local composerRev = 0
 local scrollRev = 0
+local profileSelectRev = 0
 local lastStatus = "idle" -- agent status at the previous change
 local expanded = {} -- item id -> "what was sent" shown
 local fullShown = {} -- item id -> full output shown on a review card
 
 local render -- forward declaration
+
+local function allSecrets(extra)
+  local list = Config.allTokens(store)
+  if type(extra) == "string" and extra ~= "" then
+    table.insert(list, extra)
+  end
+  return list
+end
 
 local function publishStatus()
   local status = "unconfigured"
@@ -65,17 +88,33 @@ end
 
 local function loadConfig()
   local raw = noctalia.readFile(CONFIG_PATH)
+  lastRawConfig = raw
   if raw == nil then
-    config, configNotice = nil, nil
+    store, config, configNotice = nil, nil, nil
     return
   end
-  local cfg, err = Config.decode(raw, noctalia.json)
-  config = cfg
-  if cfg then
+  local decoded, err = Config.decodeAll(raw, noctalia.json)
+  if decoded then
+    store = decoded
+    config = Config.activeProfile(store)
     configNotice = nil
   else
-    configNotice = "Your saved settings could not be used (" .. tostring(err) .. "). Save new ones to replace them."
+    store, config = nil, nil
+    if err == "missing" or err == "no providers configured" then
+      configNotice = nil
+    else
+      configNotice = "Your saved settings could not be used (" .. tostring(err) .. "). Save new ones to replace them."
+    end
   end
+end
+
+local function persistStore(nextStore)
+  local encoded = Config.encodeAll(nextStore, noctalia.json)
+  local ok, err = noctalia.writeFile(CONFIG_PATH, encoded)
+  if ok then
+    lastRawConfig = encoded
+  end
+  return ok, err
 end
 
 local function makeAgent()
@@ -86,6 +125,9 @@ local function makeAgent()
     redact = Redact,
     json = noctalia.json,
     config = config,
+    secrets = function()
+      return allSecrets()
+    end,
     system = SYSTEM_PROMPT,
     home = HOME,
     protected = { DATA_DIR },
@@ -113,18 +155,146 @@ local function makeAgent()
   })
 end
 
-local function providerKey()
-  return Config.PROVIDERS[form.providerIndex + 1]
+local function activateStore(nextStore, resetChat)
+  store = nextStore
+  config = Config.activeProfile(store)
+  configNotice = nil
+  profileSelectRev += 1
+  if resetChat or agent == nil then
+    if agent then
+      agent:stop()
+    end
+    makeAgent()
+    expanded, fullShown = {}, {}
+    draft = ""
+    composerRev += 1
+  end
 end
 
-local function openSetup()
-  view = "setup"
-  local current = config or { provider = "openai", host = Config.DEFAULT_HOSTS.openai, model = "", token = "" }
-  form.providerIndex = current.provider == "anthropic" and 1 or 0
-  form.host, form.model, form.token = current.host, current.model, current.token
+local function providerKey()
+  return Config.PROVIDERS[form.providerIndex + 1] or "openai"
+end
+
+local function defaultNewProvider()
+  if not store or #store.profiles == 0 then
+    return "openai"
+  end
+  local configured = {}
+  for _, p in ipairs(store.profiles) do
+    configured[p.provider] = true
+  end
+  for _, candidate in ipairs({ "gemini", "anthropic", "openai" }) do
+    if not configured[candidate] then
+      return candidate
+    end
+  end
+  return "openai"
+end
+
+local function loadFormForProfile(profile)
+  if profile then
+    form.editingId = profile.id
+    form.name = profile.name or ""
+    form.providerIndex = Config.providerIndex(profile.provider)
+    form.host = profile.host
+    form.model = profile.model
+    form.token = profile.token
+  else
+    local def = defaultNewProvider()
+    form.editingId = nil
+    form.name = ""
+    form.providerIndex = Config.providerIndex(def)
+    form.host = Config.DEFAULT_HOSTS[def]
+    form.model = ""
+    form.token = ""
+  end
   form.error, form.saving = nil, false
   form.saveGen += 1 -- a test request still in flight belongs to an earlier visit
   form.rev += 1
+end
+
+local function openSetup(target)
+  view = "setup"
+  if target == "new" then
+    loadFormForProfile(nil)
+  elseif type(target) == "table" then
+    loadFormForProfile(target)
+  else
+    loadFormForProfile(config)
+  end
+end
+
+local function switchProfile(id, goToChat)
+  if not store then
+    return
+  end
+  local target = Config.findProfile(store, id)
+  if not target then
+    return
+  end
+  if config and target.id == config.id then
+    if goToChat then
+      view = "chat"
+      render()
+    end
+    return
+  end
+  local nextStore = Config.setActive(store, target.id)
+  local ok, err = persistStore(nextStore)
+  if not ok then
+    noctalia.notifyError("Could not switch provider", tostring(err))
+    render()
+    return
+  end
+  -- Start a fresh chat so local conversation context is never sent to a
+  -- newly selected remote provider by accident.
+  activateStore(nextStore, true)
+  if goToChat then
+    view = "chat"
+  end
+  render()
+  publishStatus()
+end
+
+local function deleteProfile(id)
+  if not store then
+    return
+  end
+  form.saving = false
+  form.saveGen += 1
+  local nextStore = Config.removeProfile(store, id)
+  if not nextStore then
+    local ok, err = persistStore({ active = "", profiles = {} })
+    if not ok then
+      form.error = "Could not save settings: " .. tostring(err)
+      render()
+      return
+    end
+    if agent then
+      agent:stop()
+    end
+    store, config, agent, configNotice = nil, nil, nil, nil
+    expanded, fullShown, draft = {}, {}, ""
+    profileSelectRev += 1
+    loadFormForProfile(nil)
+    view = "setup"
+    render()
+    publishStatus()
+    return
+  end
+  local ok, err = persistStore(nextStore)
+  if not ok then
+    form.error = "Could not save settings: " .. tostring(err)
+    render()
+    return
+  end
+  local removedActive = config and config.id == id
+  activateStore(nextStore, removedActive)
+  if form.editingId == id then
+    loadFormForProfile(config)
+  end
+  render()
+  publishStatus()
 end
 
 local function onProvider(index)
@@ -147,9 +317,9 @@ local function testAndSave(cfg, gen)
     form.saving = false
     local status = res.status or 0
     if not res.ok or status >= 400 then
-      -- Some providers echo the request back; never show the token.
+      -- Some providers echo the request back; never show any token.
       form.error = "Test request failed. "
-        .. Redact.scrubLiterals(Agent.errorMessage(status, res.body or "", noctalia.json), { cfg.token })
+        .. Redact.scrubLiterals(Agent.errorMessage(status, res.body or "", noctalia.json), allSecrets(cfg.token))
       if Config.isLoopback(cfg.host) then
         -- The test request times out after 30 s; a local model may still be loading.
         form.error ..= " A local model may still be loading; try again in a moment."
@@ -157,20 +327,15 @@ local function testAndSave(cfg, gen)
       render()
       return
     end
-    local ok, err = noctalia.writeFile(CONFIG_PATH, Config.encode(cfg, noctalia.json))
+    local nextStore = Config.upsertProfile(store, cfg, true)
+    local ok, err = persistStore(nextStore)
     if not ok then
       form.error = "Could not save settings: " .. tostring(err)
       render()
       return
     end
-    if agent then
-      agent:stop()
-    end
-    config, configNotice = cfg, nil
-    makeAgent()
-    expanded, fullShown = {}, {}
+    activateStore(nextStore, true)
     view = "chat"
-    composerRev += 1
     render()
     publishStatus()
   end)
@@ -185,9 +350,23 @@ local function save()
   if form.saving then
     return
   end
-  local cfg = Config.normalize({ provider = providerKey(), host = form.host, model = form.model, token = form.token })
+  local cfg = Config.normalize({
+    id = form.editingId or "",
+    name = form.name,
+    provider = providerKey(),
+    host = form.host,
+    model = form.model,
+    token = form.token,
+  })
   if cfg.provider == "openai" and cfg.model == "" then
-    local probeCfg = Config.normalize({ provider = cfg.provider, host = cfg.host, model = "local", token = cfg.token })
+    local probeCfg = Config.normalize({
+      id = cfg.id,
+      name = cfg.name,
+      provider = cfg.provider,
+      host = cfg.host,
+      model = "local",
+      token = cfg.token,
+    })
     local probeErrors = Config.validate(probeCfg)
     if #probeErrors > 0 then
       form.error = table.concat(probeErrors, "\n")
@@ -310,17 +489,118 @@ local function field(label, child)
   })
 end
 
+local function providerCard(profile)
+  local isActive = config ~= nil and config.id == profile.id
+  local isEditing = form.editingId == profile.id
+  local actions = {}
+  if not isActive then
+    table.insert(actions, ui.button({
+      text = "Use",
+      variant = "primary",
+      controlSize = "sm",
+      enabled = not form.saving,
+      onClick = function()
+        switchProfile(profile.id, true)
+      end,
+    }))
+  end
+  table.insert(actions, ui.button({
+    text = isEditing and "Editing" or "Edit",
+    variant = isEditing and "outline" or "ghost",
+    controlSize = "sm",
+    enabled = not form.saving and not isEditing,
+    onClick = function()
+      loadFormForProfile(profile)
+      render()
+    end,
+  }))
+  table.insert(actions, ui.button({
+    text = "Delete",
+    variant = "ghost",
+    controlSize = "sm",
+    enabled = not form.saving,
+    onClick = function()
+      deleteProfile(profile.id)
+    end,
+  }))
+  return ui.column({
+    key = "profile-" .. profile.id,
+    gap = 4,
+    padding = 10,
+    radius = 10,
+    fill = "surface_container_high",
+    border = isActive and "primary" or nil,
+    borderWidth = isActive and 1 or nil,
+  }, {
+    ui.row({ gap = 8, align = "center" }, {
+      ui.label({ text = Config.profileLabel(profile), fontWeight = "bold", flexGrow = 1, maxLines = 1 }),
+      ui.label({
+        text = isActive and "Active" or (Config.LABELS[profile.provider] or profile.provider),
+        fontSize = 12,
+        color = isActive and "primary" or "on_surface_variant",
+      }),
+    }),
+    ui.label({
+      text = (Config.LABELS[profile.provider] or profile.provider) .. " · " .. Config.destination(profile) .. " · " .. profile.model,
+      fontSize = 12,
+      color = "on_surface_variant",
+      maxWidth = 480,
+      maxLines = 1,
+    }),
+    ui.row({ gap = 8 }, actions),
+  })
+end
+
 local function renderSetup()
   local provider = providerKey()
+  local hasProfiles = store ~= nil and #store.profiles > 0
   local children = {
-    ui.label({ text = "Set up your agent", fontSize = 16, fontWeight = "bold", color = "primary" }),
-    ui.markdown({ text = "Connect an LLM. These settings stay on this computer, readable only by you." }),
+    ui.label({
+      text = hasProfiles and "Providers & settings" or "Set up your agent",
+      fontSize = 16,
+      fontWeight = "bold",
+      color = "primary",
+    }),
+    ui.markdown({ text = "Connect one or more LLMs. These settings stay on this computer, readable only by you." }),
   }
   if configNotice then
     table.insert(children, ui.label({ text = configNotice, color = "error", maxWidth = 500 }))
   end
+  if hasProfiles then
+    table.insert(children, ui.row({ gap = 8, align = "center" }, {
+      ui.label({ text = "Configured providers", fontWeight = "bold", flexGrow = 1 }),
+      ui.button({
+        text = "Add provider",
+        glyph = "plus",
+        variant = "outline",
+        controlSize = "sm",
+        enabled = not form.saving,
+        onClick = function()
+          loadFormForProfile(nil)
+          render()
+        end,
+      }),
+    }))
+    for _, profile in ipairs(store.profiles) do
+      table.insert(children, providerCard(profile))
+    end
+    table.insert(children, ui.separator({}))
+    table.insert(children, ui.label({
+      text = form.editingId and "Edit provider" or "Add provider",
+      fontWeight = "bold",
+    }))
+  end
+  table.insert(children, field("Name (optional)", ui.input({
+    key = "name-" .. form.rev,
+    value = form.name,
+    placeholder = "e.g. Home LAN, Gemini, Claude",
+    onChange = function(v)
+      form.name = v
+    end,
+  })))
   table.insert(children, field("Provider", ui.select({
-    options = { Config.LABELS.openai, Config.LABELS.anthropic },
+    key = "provider-" .. form.rev,
+    options = { Config.LABELS.openai, Config.LABELS.anthropic, Config.LABELS.gemini },
     selectedIndex = form.providerIndex,
     onChange = onProvider,
   })))
@@ -340,7 +620,7 @@ local function renderSetup()
       form.model = v
     end,
   })))
-  table.insert(children, field(provider == "anthropic" and "API token" or "API token (optional for local servers)", ui.input({
+  table.insert(children, field(Config.requiresToken(provider) and "API token" or "API token (optional for local servers)", ui.input({
     key = "token-" .. form.rev,
     value = form.token,
     password = true,
@@ -490,7 +770,7 @@ local function messageNode(item, isLast)
       end }))
     end
     return ui.column({ key = "item-" .. item.id, gap = 8, padding = 10, radius = 10, fill = "error_container" }, {
-      ui.label({ text = Redact.scrubLiterals(item.text, { config.token }), color = "on_error_container", maxWidth = 480 }),
+      ui.label({ text = Redact.scrubLiterals(item.text, allSecrets()), color = "on_error_container", maxWidth = 480 }),
       ui.row({ gap = 8 }, buttons),
     })
   end
@@ -522,24 +802,61 @@ end
 
 local function renderChat()
   local local_ = Config.isLoopback(config.host)
-  local header = ui.row({ gap = 8, align = "center" }, {
+  local multi = store ~= nil and #store.profiles > 1
+  local headerItems = {
     ui.glyph({ name = "robot", size = 18, color = "primary" }),
     ui.label({ text = "Agent", fontWeight = "bold" }),
-    ui.label({
+  }
+  if not multi then
+    table.insert(headerItems, ui.label({
       text = Config.destination(config) .. " · " .. config.model,
       fontSize = 12,
       color = local_ and "primary" or "tertiary",
       maxWidth = 260, -- leaves room for the title and the three header buttons
       maxLines = 1,
-    }),
-    ui.spacer({ flexGrow = 1 }),
-    ui.button({ glyph = "plus", variant = "ghost", tooltip = "New chat", onClick = newChat }),
-    ui.button({ glyph = "settings", variant = "ghost", tooltip = "Settings", onClick = function()
-      openSetup()
-      render()
-    end }),
-    ui.button({ glyph = "x", variant = "ghost", tooltip = "Close", onClick = function() panel.close() end }),
-  })
+    }))
+  end
+  table.insert(headerItems, ui.spacer({ flexGrow = 1 }))
+  table.insert(headerItems, ui.button({ glyph = "plus", variant = "ghost", tooltip = "New chat", onClick = newChat }))
+  table.insert(headerItems, ui.button({ glyph = "settings", variant = "ghost", tooltip = "Providers & settings", onClick = function()
+    openSetup()
+    render()
+  end }))
+  table.insert(headerItems, ui.button({ glyph = "x", variant = "ghost", tooltip = "Close", onClick = function() panel.close() end }))
+  local header = ui.row({ gap = 8, align = "center" }, headerItems)
+
+  local topRows = { header }
+  if multi then
+    local options = {}
+    local activeIdx = 1
+    for i, p in ipairs(store.profiles) do
+      table.insert(options, Config.profileLabel(p))
+      if p.id == config.id then
+        activeIdx = i
+      end
+    end
+    table.insert(topRows, ui.row({ gap = 8, align = "center" }, {
+      ui.select({
+        key = "active-profile-" .. profileSelectRev,
+        options = options,
+        selectedIndex = activeIdx - 1,
+        onChange = function(idx)
+          local target = store and store.profiles[(tonumber(idx) or 0) + 1]
+          if target then
+            switchProfile(target.id, false)
+          end
+        end,
+      }),
+      ui.label({
+        text = Config.destination(config) .. " · " .. config.model,
+        fontSize = 12,
+        color = local_ and "primary" or "tertiary",
+        maxWidth = 240,
+        maxLines = 1,
+      }),
+    }))
+  end
+  table.insert(topRows, ui.separator({}))
 
   local nodes = {}
   if #agent.items == 0 then
@@ -584,12 +901,9 @@ local function renderChat()
     onSubmit = submit,
   }))
 
-  return ui.column({ gap = 10, padding = 12, flexGrow = 1 }, {
-    header,
-    ui.separator({}),
-    ui.scroll({ flexGrow = 1, gap = 10, stickToBottom = true, scrollToBottomRev = scrollRev }, nodes),
-    ui.column({ gap = 8 }, footer),
-  })
+  table.insert(topRows, ui.scroll({ flexGrow = 1, gap = 10, stickToBottom = true, scrollToBottomRev = scrollRev }, nodes))
+  table.insert(topRows, ui.column({ gap = 8 }, footer))
+  return ui.column({ gap = 10, padding = 12, flexGrow = 1 }, topRows)
 end
 
 render = function()
@@ -604,6 +918,17 @@ function onOpen(_context)
   local hadConfig = config ~= nil
   if not hadConfig then
     loadConfig()
+  elseif view == "chat" and agent and agent.status == "idle" and #agent.items == 0 then
+    local diskRaw = noctalia.readFile(CONFIG_PATH)
+    if diskRaw ~= lastRawConfig then
+      loadConfig()
+      if config then
+        profileSelectRev += 1
+        makeAgent()
+      else
+        agent = nil
+      end
+    end
   end
   if config == nil then
     if view ~= "setup" or form.rev == 0 then
